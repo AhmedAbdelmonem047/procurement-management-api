@@ -1,6 +1,5 @@
 -- Create the four initial core tables.
 -- Run this script while connected to procurement_db.
-
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS public.users (
@@ -41,9 +40,7 @@ CREATE TABLE IF NOT EXISTS public.products (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_products PRIMARY KEY (id),
-    CONSTRAINT fk_products_category
-        FOREIGN KEY (category_id)
-        REFERENCES public.categories (id)
+    CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES public.categories (id)
 );
 
 COMMIT;
