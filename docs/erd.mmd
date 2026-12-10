@@ -1,0 +1,199 @@
+%% Procurement SQL foundation ERD.
+%% Field-level FK annotations identify the relevant direct or composite FK.
+%% Composite FK definitions and workflow invariants are summarized after the entities.
+
+erDiagram
+    USERS ||--o{ PURCHASE_REQUISITIONS : submits
+    USERS ||--o{ PURCHASE_ORDER_APPROVALS : decides
+    USERS ||--o{ GOODS_RECEIPTS : records
+    USERS o|--o{ INVENTORY_MOVEMENTS : performs
+
+    CATEGORIES ||--o{ PRODUCTS : classifies
+
+    SUPPLIERS ||--o{ SUPPLIER_PRODUCTS : offers
+    PRODUCTS ||--o{ SUPPLIER_PRODUCTS : has_offers
+
+    PURCHASE_REQUISITIONS ||--o{ PURCHASE_REQUISITION_ITEMS : contains
+    PRODUCTS ||--o{ PURCHASE_REQUISITION_ITEMS : requested_as
+
+    PURCHASE_REQUISITIONS ||--o{ PURCHASE_ORDERS : results_in
+    SUPPLIERS ||--o{ PURCHASE_ORDERS : receives
+
+    PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_ITEMS : contains
+    PURCHASE_REQUISITION_ITEMS ||--o{ PURCHASE_ORDER_ITEMS : fulfils
+    SUPPLIER_PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : validates_supplier_offer
+    PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : identifies
+
+    PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_APPROVALS : has_decisions
+
+    PURCHASE_ORDERS ||--o{ GOODS_RECEIPTS : has_receipts
+    GOODS_RECEIPTS ||--o{ GOODS_RECEIPT_ITEMS : contains
+    PURCHASE_ORDER_ITEMS ||--o{ GOODS_RECEIPT_ITEMS : received_against
+
+    PRODUCTS ||--o| INVENTORY_BALANCES : has_balance
+    PRODUCTS ||--o{ INVENTORY_MOVEMENTS : records
+    GOODS_RECEIPT_ITEMS o|--o| INVENTORY_MOVEMENTS : may_generate
+
+    USERS {
+        BIGINT id PK
+        VARCHAR email UK "NOT NULL; max 254; nonblank"
+        VARCHAR password_hash "NOT NULL; max 255; nonblank"
+        BOOLEAN is_active "NOT NULL; default true"
+        TIMESTAMPTZ created_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ updated_at "NOT NULL; default current_timestamp"
+    }
+
+    SUPPLIERS {
+        BIGINT id PK
+        VARCHAR name "NOT NULL; max 150; nonblank"
+        VARCHAR contact_email "nullable; max 254"
+        VARCHAR contact_phone "nullable; max 30"
+        BOOLEAN is_active "NOT NULL; default true"
+        TIMESTAMPTZ created_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ updated_at "NOT NULL; default current_timestamp"
+    }
+
+    CATEGORIES {
+        BIGINT id PK
+        VARCHAR name UK "NOT NULL; max 150; nonblank"
+        TEXT description "nullable"
+    }
+
+    PRODUCTS {
+        BIGINT id PK
+        VARCHAR sku UK "NOT NULL; max 64; nonblank"
+        VARCHAR name "NOT NULL; max 200; nonblank"
+        BIGINT category_id FK "NOT NULL"
+        NUMERIC unit_price "NUMERIC(12,2); NOT NULL; >= 0"
+        BOOLEAN is_active "NOT NULL; default true"
+        TIMESTAMPTZ created_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ updated_at "NOT NULL; default current_timestamp"
+    }
+
+    SUPPLIER_PRODUCTS {
+        BIGINT id PK
+        BIGINT supplier_id FK "NOT NULL"
+        BIGINT product_id FK "NOT NULL"
+        VARCHAR supplier_sku "NOT NULL; max 64; nonblank"
+        NUMERIC unit_price "NUMERIC(12,2); NOT NULL; > 0"
+        TIMESTAMPTZ created_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ updated_at "NOT NULL; default current_timestamp"
+    }
+
+    PURCHASE_REQUISITIONS {
+        BIGINT id PK
+        BIGINT requester_id FK "NOT NULL"
+        VARCHAR status "NOT NULL; max 20; default draft"
+        TIMESTAMPTZ created_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ updated_at "NOT NULL; default current_timestamp"
+    }
+
+    PURCHASE_REQUISITION_ITEMS {
+        BIGINT id PK
+        BIGINT purchase_requisition_id FK "NOT NULL"
+        BIGINT product_id FK "NOT NULL"
+        INTEGER quantity "NOT NULL; > 0"
+    }
+
+    PURCHASE_ORDERS {
+        BIGINT id PK
+        BIGINT purchase_requisition_id FK "NOT NULL"
+        BIGINT supplier_id FK "NOT NULL"
+        VARCHAR status "NOT NULL; max 24; includes partial/received states"
+        TIMESTAMPTZ created_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ updated_at "NOT NULL; default current_timestamp"
+    }
+
+    PURCHASE_ORDER_ITEMS {
+        BIGINT id PK
+        BIGINT purchase_order_id FK "NOT NULL; part of composite FK"
+        BIGINT purchase_requisition_id FK "NOT NULL; part of composite FKs"
+        BIGINT supplier_id FK "NOT NULL; part of composite FKs"
+        BIGINT product_id FK "NOT NULL; part of composite FKs"
+        INTEGER quantity "NOT NULL; > 0"
+        NUMERIC unit_price "NUMERIC(12,2); NOT NULL; > 0; price snapshot"
+    }
+
+    PURCHASE_ORDER_APPROVALS {
+        BIGINT id PK
+        BIGINT purchase_order_id FK "NOT NULL"
+        BIGINT approver_id FK "NOT NULL"
+        VARCHAR status "NOT NULL; max 20; approved or rejected"
+        TIMESTAMPTZ decided_at "NOT NULL; default current_timestamp"
+    }
+
+    GOODS_RECEIPTS {
+        BIGINT id PK
+        BIGINT purchase_order_id FK "NOT NULL"
+        BIGINT received_by FK "NOT NULL; users.id"
+        VARCHAR supplier_delivery_reference "nullable; max 100; nonblank when present"
+        VARCHAR status "NOT NULL; draft, posted, cancelled"
+        TIMESTAMPTZ received_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ posted_at "nullable; required iff posted"
+        TEXT notes "nullable"
+        TIMESTAMPTZ created_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ updated_at "NOT NULL; default current_timestamp"
+    }
+
+    GOODS_RECEIPT_ITEMS {
+        BIGINT id PK
+        BIGINT goods_receipt_id FK "NOT NULL; composite FK with purchase_order_id"
+        BIGINT purchase_order_id FK "NOT NULL; composite FK with product_id"
+        BIGINT product_id FK "NOT NULL; identifies purchase-order line"
+        INTEGER quantity_accepted "NOT NULL; >= 0"
+        INTEGER quantity_rejected "NOT NULL; >= 0"
+        TEXT notes "nullable"
+    }
+
+    INVENTORY_MOVEMENTS {
+        BIGINT id PK
+        BIGINT product_id FK "NOT NULL"
+        VARCHAR movement_type "NOT NULL; receipt, issue, adjustment"
+        BIGINT quantity_delta "NOT NULL; sign constrained by movement_type"
+        BIGINT goods_receipt_item_id FK "nullable; unique; composite FK with product_id"
+        BIGINT performed_by FK "nullable; ON DELETE SET NULL"
+        TIMESTAMPTZ movement_at "NOT NULL; default current_timestamp"
+        TEXT reference_note "nullable"
+    }
+
+    INVENTORY_BALANCES {
+        BIGINT product_id PK "also FK to products.id; one row per product"
+        BIGINT quantity_on_hand "NOT NULL; >= 0; default 0"
+        TIMESTAMPTZ updated_at "NOT NULL; default current_timestamp"
+    }
+
+    IDEMPOTENCY_RECORDS {
+        BIGINT id PK
+        VARCHAR operation "NOT NULL; nonblank"
+        VARCHAR idempotency_key "NOT NULL; max 255; nonblank"
+        CHAR request_hash "NOT NULL; 64 lowercase hexadecimal characters"
+        VARCHAR status "NOT NULL; processing, completed, failed"
+        SMALLINT response_status_code "nullable; 100-599"
+        JSONB response_body "nullable"
+        TIMESTAMPTZ created_at "NOT NULL; default current_timestamp"
+        TIMESTAMPTZ completed_at "nullable"
+        TIMESTAMPTZ expires_at "NOT NULL; after created_at"
+    }
+
+%% Composite keys and constraints not fully visible in the relationship lines:
+%% - purchase_orders UNIQUE (id, purchase_requisition_id, supplier_id).
+%% - purchase_order_items references that order-header key, plus
+%%   (purchase_requisition_id, product_id) -> purchase_requisition_items and
+%%   (supplier_id, product_id) -> supplier_products.
+%% - goods_receipts UNIQUE (id, purchase_order_id).
+%% - goods_receipt_items UNIQUE (goods_receipt_id, product_id) and UNIQUE (id, product_id).
+%% - goods_receipt_items (goods_receipt_id, purchase_order_id) -> goods_receipts
+%%   (id, purchase_order_id).
+%% - goods_receipt_items (purchase_order_id, product_id) -> purchase_order_items
+%%   (purchase_order_id, product_id).
+%% - inventory_movements (goods_receipt_item_id, product_id) -> goods_receipt_items
+%%   (id, product_id); UNIQUE (goods_receipt_item_id) allows at most one receipt movement per item.
+%% - inventory_balances.product_id is both PK and FK, so each product has at most one balance row.
+%% - idempotency_records UNIQUE (operation, idempotency_key); it intentionally has no FK.
+%%
+%% Transaction boundary reference (full workflow notes are in docs/erd.md):
+%% - Approval: purchase_orders status/updated_at update + purchase_order_approvals insert.
+%% - Goods receipt posting: idempotency_records insert/completion update, goods_receipts
+%%   insert/post update, goods_receipt_items inserts, inventory_movements inserts,
+%%   inventory_balances upserts, and purchase_orders status/updated_at update.
+%%   All writes in each operation commit or roll back together.
