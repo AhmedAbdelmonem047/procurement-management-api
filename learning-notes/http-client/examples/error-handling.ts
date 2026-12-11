@@ -1,10 +1,15 @@
+import { z } from "zod";
+
 import {
   ExternalApiClient,
   ExternalApiHttpError,
   ExternalApiNetworkError,
   ExternalApiResponseError,
   ExternalApiTimeoutError,
+  ExternalApiValidationError,
 } from "../src/external-api-client.js";
+
+const AnyJsonSchema = z.unknown();
 
 async function showErrorCategory(
   label: string,
@@ -24,6 +29,10 @@ async function showErrorCategory(
       console.log(
         `${label}: invalid JSON (content type: ${error.contentType ?? "not supplied"}).`,
       );
+    } else if (error instanceof ExternalApiValidationError) {
+      console.log(
+        `${label}: response schema mismatch (${error.issues.length} issue(s)).`,
+      );
     } else {
       throw error;
     }
@@ -42,7 +51,11 @@ const httpBin = new ExternalApiClient({
 });
 
 await showErrorCategory("Network error", () =>
-  unavailableService.get("/unavailable"),
+  unavailableService.get("unavailable", { responseSchema: AnyJsonSchema }),
 );
-await showErrorCategory("HTTP error", () => httpBin.get("/status/503"));
-await showErrorCategory("Malformed response", () => httpBin.get("/html"));
+await showErrorCategory("HTTP error", () =>
+  httpBin.get("/status/503", { responseSchema: AnyJsonSchema }),
+);
+await showErrorCategory("Malformed response", () =>
+  httpBin.get("/html", { responseSchema: AnyJsonSchema }),
+);

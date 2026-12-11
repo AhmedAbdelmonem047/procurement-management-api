@@ -1,3 +1,8 @@
+import { z } from "zod";
+
+import type { PaginatedResponse } from "./contracts.js";
+import { createPaginatedResponseSchema } from "./schemas.js";
+
 export type QueryParamPrimitive = string | number | boolean;
 
 export type QueryParamValue =
@@ -8,6 +13,11 @@ export type QueryParamValue =
 
 export type QueryParams = Readonly<Record<string, QueryParamValue>>;
 
+export type PathParamValue = string | number;
+export type PathParams = Readonly<Record<string, PathParamValue>>;
+
+export type ExternalApiHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
 export interface ExternalApiClientConfig {
   baseUrl: string;
   /** Headers included with every request unless overridden per request. */
@@ -16,13 +26,32 @@ export interface ExternalApiClientConfig {
   timeoutMs?: number;
 }
 
-export interface ExternalApiRequestOptions {
+export interface ExternalApiRequestOptions<TResponse = unknown> {
   /** Per-request headers override common headers with the same name. */
   headers?: HeadersInit;
+  /** Values used to safely replace `{name}` placeholders in the relative path. */
+  pathParams?: PathParams;
   /** Query parameters added to the request URL. Arrays produce repeated keys. */
   query?: QueryParams;
+  /** Zod schema used to validate an untrusted, successful JSON response. */
+  responseSchema?: z.ZodType<TResponse>;
   /** Overrides the client's default timeout for this request. */
   timeoutMs?: number;
+}
+
+export type ValidatedExternalApiRequestOptions<TResponse> =
+  ExternalApiRequestOptions<TResponse> & {
+    responseSchema: z.ZodType<TResponse>;
+  };
+
+export interface PaginatedRequestOptions<TItem> extends Omit<
+  ExternalApiRequestOptions<PaginatedResponse<TItem>>,
+  "responseSchema"
+> {
+  /** 1-based page number. Defaults to 1. */
+  page?: number;
+  /** Maximum number of items per page. Defaults to 20. */
+  limit?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -107,9 +136,52 @@ export class ExternalApiResponseError extends ExternalApiClientError {
   }
 }
 
+/** A successful JSON response did not satisfy the caller's Zod schema. */
+export class ExternalApiValidationError extends ExternalApiClientError {
+  readonly status: number;
+  readonly contentType: string | null;
+  readonly responseBody: string;
+  readonly issues: z.ZodError["issues"];
+
+  constructor(
+    url: string,
+    status: number,
+    contentType: string | null,
+    responseBody: string,
+    issues: z.ZodError["issues"],
+    cause?: unknown,
+  ) {
+    super(
+      `External API response did not match the expected schema (HTTP ${status}) for ${url}.`,
+      url,
+      cause,
+    );
+    this.status = status;
+    this.contentType = contentType;
+    this.responseBody = responseBody;
+    this.issues = issues;
+  }
+}
+
+/** A non-empty JSON response cannot be trusted without a runtime schema. */
+export class ExternalApiSchemaRequiredError extends ExternalApiClientError {
+  readonly status: number;
+  readonly responseBody: string;
+
+  constructor(url: string, status: number, responseBody: string) {
+    super(
+      `A Zod response schema is required to validate the JSON response from ${url}.`,
+      url,
+    );
+    this.status = status;
+    this.responseBody = responseBody;
+  }
+}
+
 /**
  * A deliberately small, standalone HTTP client used by the learning exercise.
- * It demonstrates shared headers, query parameters, timeouts and request errors.
+ * It demonstrates typed JSON methods, shared headers, query parameters,
+ * timeouts and consistent request errors. It is not a production integration.
  */
 export class ExternalApiClient {
   private readonly baseUrl: URL;
@@ -155,15 +227,148 @@ export class ExternalApiClient {
     this.validateTimeout(this.timeoutMs);
   }
 
-  /** Make a typed GET request and return its JSON body. */
-  async get<TResponse>(
+  /** Make a GET request and validate its JSON body with the supplied Zod schema. */
+  get<TResponse>(
     path: string,
-    options: ExternalApiRequestOptions = {},
+    options: ValidatedExternalApiRequestOptions<TResponse>,
   ): Promise<TResponse> {
-    const url = this.buildUrl(path, options.query);
-    const headers = this.buildHeaders(options.headers);
-    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    return this.request<TResponse>("GET", path, options);
+  }
 
+  /** Send a typed JSON body with POST and validate the JSON response. */
+  post<TRequest, TResponse>(
+    path: string,
+    body: TRequest,
+    options: ValidatedExternalApiRequestOptions<TResponse>,
+  ): Promise<TResponse> {
+    return this.requestWithBody<TRequest, TResponse>(
+      "POST",
+      path,
+      body,
+      options,
+    );
+  }
+
+  /** Send a typed JSON body with PUT and validate the JSON response. */
+  put<TRequest, TResponse>(
+    path: string,
+    body: TRequest,
+    options: ValidatedExternalApiRequestOptions<TResponse>,
+  ): Promise<TResponse> {
+    return this.requestWithBody<TRequest, TResponse>(
+      "PUT",
+      path,
+      body,
+      options,
+    );
+  }
+
+  /** Send a typed JSON body with PATCH and validate the JSON response. */
+  patch<TRequest, TResponse>(
+    path: string,
+    body: TRequest,
+    options: ValidatedExternalApiRequestOptions<TResponse>,
+  ): Promise<TResponse> {
+    return this.requestWithBody<TRequest, TResponse>(
+      "PATCH",
+      path,
+      body,
+      options,
+    );
+  }
+
+  /**
+   * Fetch and validate one page of results. Pagination query parameters are
+   * added automatically; page/limit options and defaults override query values.
+   */
+  async getPaginated<TItemSchema extends z.ZodType>(
+    path: string,
+    itemSchema: TItemSchema,
+    options: PaginatedRequestOptions<z.output<TItemSchema>> = {},
+  ): Promise<PaginatedResponse<z.output<TItemSchema>>> {
+    const {
+      page: requestedPage,
+      limit: requestedLimit,
+      ...requestOptions
+    } = options;
+    const page = requestedPage ?? 1;
+    const limit = requestedLimit ?? 20;
+    this.validatePositiveInteger(page, "page");
+    this.validatePositiveInteger(limit, "limit");
+
+    const responseSchema = createPaginatedResponseSchema(itemSchema);
+
+    return this.get<PaginatedResponse<z.output<TItemSchema>>>(path, {
+      ...requestOptions,
+      query: {
+        ...requestOptions.query,
+        page,
+        limit,
+      },
+      responseSchema,
+    });
+  }
+
+  /**
+   * Make a DELETE request. Empty successful responses resolve to undefined.
+   * A non-empty JSON response must include a Zod responseSchema in options.
+   */
+  delete<TResponse>(
+    path: string,
+    options: ValidatedExternalApiRequestOptions<TResponse>,
+  ): Promise<TResponse | undefined>;
+  delete(path: string, options?: ExternalApiRequestOptions): Promise<undefined>;
+  delete<TResponse = unknown>(
+    path: string,
+    options: ExternalApiRequestOptions<TResponse> = {},
+  ): Promise<TResponse | undefined> {
+    return this.request<TResponse>("DELETE", path, options, true);
+  }
+
+  private requestWithBody<TRequest, TResponse>(
+    method: "POST" | "PUT" | "PATCH",
+    path: string,
+    body: TRequest,
+    options: ValidatedExternalApiRequestOptions<TResponse>,
+  ): Promise<TResponse> {
+    let serializedBody: string | undefined;
+
+    try {
+      serializedBody = JSON.stringify(body);
+    } catch (cause) {
+      throw new TypeError("Request body must be JSON-serializable.", { cause });
+    }
+
+    // JSON.stringify can return undefined for unsupported top-level values.
+    if (serializedBody === undefined) {
+      throw new TypeError("Request body must be JSON-serializable.");
+    }
+
+    return this.request<TResponse>(
+      method,
+      path,
+      options,
+      false,
+      serializedBody,
+    );
+  }
+
+  /** Shared implementation keeps URL, header, timeout and error behavior consistent. */
+  private async request<TResponse>(
+    method: ExternalApiHttpMethod,
+    path: string,
+    options: ExternalApiRequestOptions<TResponse>,
+    allowEmptyResponse = false,
+    body?: string,
+  ): Promise<TResponse> {
+    const url = this.buildUrl(path, options.pathParams, options.query);
+    const headers = this.buildHeaders(options.headers);
+
+    if (body !== undefined && !headers.has("content-type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
     this.validateTimeout(timeoutMs);
 
     const timeoutController = new AbortController();
@@ -176,11 +381,17 @@ export class ExternalApiClient {
       let response: Response;
 
       try {
-        response = await fetch(url, {
-          method: "GET",
+        const requestInit: RequestInit = {
+          method,
           headers,
           signal: timeoutController.signal,
-        });
+        };
+
+        if (body !== undefined) {
+          requestInit.body = body;
+        }
+
+        response = await fetch(url, requestInit);
       } catch (cause) {
         if (timeoutController.signal.aborted) {
           throw new ExternalApiTimeoutError(url.toString(), timeoutMs, cause);
@@ -210,8 +421,14 @@ export class ExternalApiClient {
         );
       }
 
+      if (allowEmptyResponse && responseBody.length === 0) {
+        return undefined as TResponse;
+      }
+
+      let parsedJson: unknown;
+
       try {
-        return JSON.parse(responseBody) as TResponse;
+        parsedJson = JSON.parse(responseBody) as unknown;
       } catch (cause) {
         throw new ExternalApiResponseError(
           url.toString(),
@@ -221,12 +438,39 @@ export class ExternalApiClient {
           cause,
         );
       }
+
+      if (options.responseSchema === undefined) {
+        throw new ExternalApiSchemaRequiredError(
+          url.toString(),
+          response.status,
+          responseBody,
+        );
+      }
+
+      const validation =
+        await options.responseSchema.safeParseAsync(parsedJson);
+      if (!validation.success) {
+        throw new ExternalApiValidationError(
+          url.toString(),
+          response.status,
+          response.headers.get("content-type"),
+          responseBody,
+          validation.error.issues,
+          validation.error,
+        );
+      }
+
+      return validation.data;
     } finally {
       clearTimeout(timeoutHandle);
     }
   }
 
-  private buildUrl(path: string, query?: QueryParams): URL {
+  private buildUrl(
+    path: string,
+    pathParams?: PathParams,
+    query?: QueryParams,
+  ): URL {
     const normalizedPath = path.trim();
 
     if (!normalizedPath) {
@@ -242,8 +486,76 @@ export class ExternalApiClient {
       );
     }
 
-    const relativePath = normalizedPath.replace(/^\/+/, "");
+    // Only replace templates in the pathname; braces in query values are data.
+    const suffixIndex = normalizedPath.search(/[?#]/);
+    const pathTemplate =
+      suffixIndex === -1
+        ? normalizedPath
+        : normalizedPath.slice(0, suffixIndex);
+    const suffix = suffixIndex === -1 ? "" : normalizedPath.slice(suffixIndex);
+    const usedParams = new Set<string>();
+
+    const resolvedPath = pathTemplate.replace(
+      /\{([^{}]+)\}/g,
+      (_placeholder, name: string) => {
+        if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) {
+          throw new TypeError(`Invalid path parameter name: ${name}.`);
+        }
+
+        if (pathParams === undefined || !Object.hasOwn(pathParams, name)) {
+          throw new TypeError(`Missing path parameter: ${name}.`);
+        }
+
+        const value = pathParams[name];
+        if (typeof value !== "string" && typeof value !== "number") {
+          throw new TypeError(
+            `Path parameter ${name} must be a string or number.`,
+          );
+        }
+        if (typeof value === "number" && !Number.isFinite(value)) {
+          throw new TypeError(`Path parameter ${name} must be finite.`);
+        }
+
+        const stringValue = String(value);
+        if (
+          !stringValue.trim() ||
+          stringValue === "." ||
+          stringValue === ".."
+        ) {
+          throw new TypeError(
+            `Path parameter ${name} must be non-empty and cannot be a dot segment.`,
+          );
+        }
+
+        usedParams.add(name);
+        return encodeURIComponent(stringValue);
+      },
+    );
+
+    if (/[{}]/.test(resolvedPath)) {
+      throw new TypeError("Request path contains an invalid path placeholder.");
+    }
+
+    if (pathParams !== undefined) {
+      for (const name of Object.keys(pathParams)) {
+        if (!usedParams.has(name)) {
+          throw new TypeError(`Unused path parameter: ${name}.`);
+        }
+      }
+    }
+
+    const relativePath = `${resolvedPath}${suffix}`.replace(/^\/+/, "");
     const url = new URL(relativePath, this.baseUrl);
+
+    // Prevent `../` segments from escaping the configured base path.
+    if (
+      url.origin !== this.baseUrl.origin ||
+      !url.pathname.startsWith(this.baseUrl.pathname)
+    ) {
+      throw new TypeError(
+        "Request path must remain within the configured base URL path.",
+      );
+    }
 
     if (query !== undefined) {
       for (const [key, value] of Object.entries(query)) {
@@ -277,6 +589,12 @@ export class ExternalApiClient {
     }
 
     return headers;
+  }
+
+  private validatePositiveInteger(value: number, name: string): void {
+    if (!Number.isInteger(value) || value <= 0) {
+      throw new RangeError(`${name} must be a positive integer.`);
+    }
   }
 
   private validateTimeout(timeoutMs: number): void {

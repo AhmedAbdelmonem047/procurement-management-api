@@ -1,4 +1,12 @@
+import { z } from "zod";
+
 import { ExternalApiClient } from "../src/external-api-client.js";
+
+const HttpBinGetResponseSchema = z.object({
+  args: z.record(z.string(), z.string()),
+  headers: z.record(z.string(), z.string()),
+  url: z.string().url(),
+});
 
 interface HttpBinGetResponse {
   args: Record<string, string>;
@@ -14,16 +22,20 @@ const client = new ExternalApiClient({
   timeoutMs: 5_000,
 });
 
-const response = await client.get<HttpBinGetResponse>("/get", {
-  query: {
-    search: "office supplies",
-    page: 1,
-    active: true,
+const response: HttpBinGetResponse = await client.get<HttpBinGetResponse>(
+  "/get",
+  {
+    responseSchema: HttpBinGetResponseSchema,
+    query: {
+      search: "office supplies",
+      page: 1,
+      active: true,
+    },
+    headers: {
+      "X-Request-Source": "D24-T2 example",
+    },
   },
-  headers: {
-    "X-Request-Source": "D23-T2 example",
-  },
-});
+);
 
 console.log(`Requested URL: ${response.url}`);
 console.log("Query parameters:", response.args);
