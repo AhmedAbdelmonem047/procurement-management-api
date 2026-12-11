@@ -1,0 +1,16 @@
+{
+  "name": "external-api-client-exercise",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone TypeScript exercise for learning HTTP client fundamentals.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "demo:errors": "npm run build && node dist/examples/error-handling.js",
+    "test": "npm run build && node --test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}
