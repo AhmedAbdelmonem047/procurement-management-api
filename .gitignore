@@ -17,3 +17,6 @@ src/generated/prisma/
 # Logs
 *.log
 npm-debug.log*
+
+# Local database backups (never commit database dumps)
+backups/

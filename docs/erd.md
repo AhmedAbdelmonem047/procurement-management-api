@@ -1,43 +1,62 @@
-# Procurement SQL Foundation — Entity Relationship Diagram
+# Procurement Management API — Application Entity Relationship Diagram
 
-This ERD reflects the PostgreSQL SQL-practice schema through D22, including the receiving and inventory tables added in `016_receiving_inventory.sql`. It records the declared primary keys, foreign keys, unique constraints, checks, cardinalities, and the transaction boundaries practiced in `017_transactions.sql`.
+## Schema authority
 
-This is the learning-stage raw-SQL foundation, not yet the final production/Prisma schema. Cross-row workflow rules that are not expressible by the current declarative constraints are identified separately below.
+From D26 onward, the **application schema source of truth** is the combination of:
 
-## Entity relationship diagram
+- `prisma/schema.prisma` — model fields, scalar types, relations, primary keys, unique keys, and indexes.
+- `prisma/migrations/` — the committed, ordered PostgreSQL migration history. The initial `0_init` migration also contains the SQL-only PostgreSQL CHECK constraints, the partial unique index, and the additional receipt-item/product foreign key.
+
+The files in `database/sql-practice/` remain preserved learning/reference material. They describe the raw-SQL exercises and are not replayed against the application database after Prisma migrations are adopted. Where the application model intentionally differs from the learning schema, this document describes the Prisma application model.
+
+The diagram uses physical PostgreSQL table names and physical column names. Prisma model `Approval` maps to `purchase_order_approvals`; field names use Prisma camelCase and map to snake_case columns where configured.
+
+## Complete Prisma ERD
+
+The source diagram is also maintained in `docs/erd.mmd`.
 
 ```mermaid
-erDiagram
-    USERS ||--o{ PURCHASE_REQUISITIONS : submits
-    USERS ||--o{ PURCHASE_ORDER_APPROVALS : decides
-    USERS ||--o{ GOODS_RECEIPTS : records
-    USERS o|--o{ INVENTORY_MOVEMENTS : performs
+%% Procurement Management API application ERD (Prisma ORM 7).
+%% Physical PostgreSQL table and column names are shown in snake_case.
+%% Approval maps to purchase_order_approvals.
 
+erDiagram
+    USERS ||--o{ USER_ROLES : has
+    ROLES ||--o{ USER_ROLES : assigned_to
+    ROLES ||--o{ ROLE_PERMISSIONS : grants
+    PERMISSIONS ||--o{ ROLE_PERMISSIONS : included_in
+    USERS ||--o{ REFRESH_SESSIONS : owns
+    REFRESH_SESSIONS o|--o| REFRESH_SESSIONS : replaced_by
+
+    SUPPLIERS ||--o{ SUPPLIER_CONTACTS : has
+    SUPPLIERS ||--o{ SUPPLIER_PRODUCTS : offers
+    PRODUCTS ||--o{ SUPPLIER_PRODUCTS : sourced_as
     CATEGORIES ||--o{ PRODUCTS : classifies
 
-    SUPPLIERS ||--o{ SUPPLIER_PRODUCTS : offers
-    PRODUCTS ||--o{ SUPPLIER_PRODUCTS : has_offers
-
+    USERS ||--o{ PURCHASE_REQUISITIONS : requests
     PURCHASE_REQUISITIONS ||--o{ PURCHASE_REQUISITION_ITEMS : contains
     PRODUCTS ||--o{ PURCHASE_REQUISITION_ITEMS : requested_as
-
     PURCHASE_REQUISITIONS ||--o{ PURCHASE_ORDERS : results_in
     SUPPLIERS ||--o{ PURCHASE_ORDERS : receives
-
     PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_ITEMS : contains
-    PURCHASE_REQUISITION_ITEMS ||--o{ PURCHASE_ORDER_ITEMS : fulfils
-    SUPPLIER_PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : validates_supplier_offer
+    PURCHASE_REQUISITION_ITEMS ||--o{ PURCHASE_ORDER_ITEMS : fulfilled_by
+    SUPPLIER_PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : supplier_offer
     PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : identifies
-
     PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_APPROVALS : has_decisions
+    USERS ||--o{ PURCHASE_ORDER_APPROVALS : decides
 
     PURCHASE_ORDERS ||--o{ GOODS_RECEIPTS : has_receipts
+    USERS ||--o{ GOODS_RECEIPTS : receives
     GOODS_RECEIPTS ||--o{ GOODS_RECEIPT_ITEMS : contains
     PURCHASE_ORDER_ITEMS ||--o{ GOODS_RECEIPT_ITEMS : received_against
+    PRODUCTS ||--o{ GOODS_RECEIPT_ITEMS : identifies
 
-    PRODUCTS ||--o| INVENTORY_BALANCES : has_current_balance
-    PRODUCTS ||--o{ INVENTORY_MOVEMENTS : has_movements
-    GOODS_RECEIPT_ITEMS o|--o| INVENTORY_MOVEMENTS : may_create_receipt_movement
+    PRODUCTS ||--o| INVENTORY_BALANCES : has_balance
+    PRODUCTS ||--o{ INVENTORY_MOVEMENTS : ledger_entries
+    GOODS_RECEIPT_ITEMS ||--o| INVENTORY_MOVEMENTS : may_create_receipt_movement
+    USERS o|--o{ INVENTORY_MOVEMENTS : performs
+
+    USERS o|--o{ AUDIT_LOGS : acts_in
 
     USERS {
         BIGINT id PK
@@ -47,23 +66,65 @@ erDiagram
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
-
-    SUPPLIERS {
+    ROLES {
         BIGINT id PK
-        VARCHAR name
-        VARCHAR contact_email
-        VARCHAR contact_phone
+        VARCHAR name UK
+        TEXT description
         BOOLEAN is_active
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
-
+    PERMISSIONS {
+        BIGINT id PK
+        VARCHAR code UK
+        TEXT description
+        TIMESTAMPTZ created_at
+    }
+    USER_ROLES {
+        BIGINT user_id PK, FK
+        BIGINT role_id PK, FK
+        TIMESTAMPTZ created_at
+    }
+    ROLE_PERMISSIONS {
+        BIGINT role_id PK, FK
+        BIGINT permission_id PK, FK
+        TIMESTAMPTZ created_at
+    }
+    REFRESH_SESSIONS {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR token_hash UK
+        TIMESTAMPTZ expires_at
+        TIMESTAMPTZ revoked_at
+        BIGINT replaced_by_session_id FK, UK
+        VARCHAR user_agent
+        INET ip_address
+        TIMESTAMPTZ created_at
+    }
+    SUPPLIERS {
+        BIGINT id PK
+        VARCHAR name
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    SUPPLIER_CONTACTS {
+        BIGINT id PK
+        BIGINT supplier_id FK
+        VARCHAR name
+        VARCHAR email
+        VARCHAR phone
+        VARCHAR job_title
+        BOOLEAN is_primary
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
     CATEGORIES {
         BIGINT id PK
         VARCHAR name UK
         TEXT description
     }
-
     PRODUCTS {
         BIGINT id PK
         VARCHAR sku UK
@@ -74,7 +135,6 @@ erDiagram
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
-
     SUPPLIER_PRODUCTS {
         BIGINT id PK
         BIGINT supplier_id FK
@@ -84,7 +144,6 @@ erDiagram
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
-
     PURCHASE_REQUISITIONS {
         BIGINT id PK
         BIGINT requester_id FK
@@ -92,14 +151,12 @@ erDiagram
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
-
     PURCHASE_REQUISITION_ITEMS {
         BIGINT id PK
         BIGINT purchase_requisition_id FK
         BIGINT product_id FK
         INTEGER quantity
     }
-
     PURCHASE_ORDERS {
         BIGINT id PK
         BIGINT purchase_requisition_id FK
@@ -108,7 +165,6 @@ erDiagram
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
-
     PURCHASE_ORDER_ITEMS {
         BIGINT id PK
         BIGINT purchase_order_id FK
@@ -118,7 +174,6 @@ erDiagram
         INTEGER quantity
         NUMERIC unit_price
     }
-
     PURCHASE_ORDER_APPROVALS {
         BIGINT id PK
         BIGINT purchase_order_id FK
@@ -126,7 +181,6 @@ erDiagram
         VARCHAR status
         TIMESTAMPTZ decided_at
     }
-
     GOODS_RECEIPTS {
         BIGINT id PK
         BIGINT purchase_order_id FK
@@ -139,7 +193,6 @@ erDiagram
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
-
     GOODS_RECEIPT_ITEMS {
         BIGINT id PK
         BIGINT goods_receipt_id FK
@@ -149,24 +202,21 @@ erDiagram
         INTEGER quantity_rejected
         TEXT notes
     }
-
     INVENTORY_MOVEMENTS {
         BIGINT id PK
         BIGINT product_id FK
         VARCHAR movement_type
         BIGINT quantity_delta
-        BIGINT goods_receipt_item_id FK "nullable; unique"
-        BIGINT performed_by FK "nullable"
+        BIGINT goods_receipt_item_id FK, UK
+        BIGINT performed_by FK
         TIMESTAMPTZ movement_at
         TEXT reference_note
     }
-
     INVENTORY_BALANCES {
-        BIGINT product_id PK "FK to PRODUCTS(id)"
+        BIGINT product_id PK, FK
         BIGINT quantity_on_hand
         TIMESTAMPTZ updated_at
     }
-
     IDEMPOTENCY_RECORDS {
         BIGINT id PK
         VARCHAR operation
@@ -179,159 +229,146 @@ erDiagram
         TIMESTAMPTZ completed_at
         TIMESTAMPTZ expires_at
     }
+    AUDIT_LOGS {
+        BIGINT id PK
+        BIGINT actor_id FK
+        VARCHAR action
+        VARCHAR entity_type
+        VARCHAR entity_id
+        JSONB old_values
+        JSONB new_values
+        JSONB metadata
+        INET ip_address
+        VARCHAR user_agent
+        TIMESTAMPTZ created_at
+    }
 ```
 
-`idempotency_records` is intentionally shown as a standalone entity: the current DDL gives it no foreign keys to a purchase order, receipt, user, or other business table. Its operation-scoped unique key connects an API request to its replay record at the application/workflow level, not through a relational FK.
+## Model inventory
 
-## Cardinality and optionality
+There are **22 Prisma models** across authentication/RBAC, supplier/catalogue, procurement, receiving/inventory, idempotency, and auditing.
 
-Every non-optional child relationship below is one-to-many from the referenced parent to the referencing child. The FK columns required by a child relationship are `NOT NULL` unless explicitly described as nullable.
+| Prisma model              | PostgreSQL table             | Primary key                | Important unique keys                                              |
+| ------------------------- | ---------------------------- | -------------------------- | ------------------------------------------------------------------ |
+| `User`                    | `users`                      | `id`                       | `email`                                                            |
+| `Role`                    | `roles`                      | `id`                       | `name`                                                             |
+| `Permission`              | `permissions`                | `id`                       | `code`                                                             |
+| `UserRole`                | `user_roles`                 | `(user_id, role_id)`       | Composite PK prevents duplicate role assignment                    |
+| `RolePermission`          | `role_permissions`           | `(role_id, permission_id)` | Composite PK prevents duplicate grants                             |
+| `RefreshSession`          | `refresh_sessions`           | `id`                       | `token_hash`; nullable `replaced_by_session_id`                    |
+| `Supplier`                | `suppliers`                  | `id`                       | —                                                                  |
+| `SupplierContact`         | `supplier_contacts`          | `id`                       | Partial unique active-primary contact per supplier                 |
+| `Category`                | `categories`                 | `id`                       | `name`                                                             |
+| `Product`                 | `products`                   | `id`                       | `sku`                                                              |
+| `SupplierProduct`         | `supplier_products`          | `id`                       | `(supplier_id, product_id)`; `(supplier_id, supplier_sku)`         |
+| `PurchaseRequisition`     | `purchase_requisitions`      | `id`                       | —                                                                  |
+| `PurchaseRequisitionItem` | `purchase_requisition_items` | `id`                       | `(purchase_requisition_id, product_id)`                            |
+| `PurchaseOrder`           | `purchase_orders`            | `id`                       | `(id, purchase_requisition_id, supplier_id)` for composite line FK |
+| `PurchaseOrderItem`       | `purchase_order_items`       | `id`                       | `(purchase_order_id, product_id)`                                  |
+| `Approval`                | `purchase_order_approvals`   | `id`                       | —                                                                  |
+| `GoodsReceipt`            | `goods_receipts`             | `id`                       | `(id, purchase_order_id)`                                          |
+| `GoodsReceiptItem`        | `goods_receipt_items`        | `id`                       | `(goods_receipt_id, product_id)`; `(id, product_id)`               |
+| `InventoryBalance`        | `inventory_balances`         | `product_id`               | PK is also the Product FK; one balance per product                 |
+| `InventoryMovement`       | `inventory_movements`        | `id`                       | nullable `goods_receipt_item_id`                                   |
+| `IdempotencyRecord`       | `idempotency_records`        | `id`                       | `(operation, idempotency_key)`                                     |
+| `AuditLog`                | `audit_logs`                 | `id`                       | —                                                                  |
 
-- A user can submit many requisitions and record many purchase-order approval decisions. Each requisition has exactly one requester; each approval decision has exactly one approver.
-- A category can classify many products; each product belongs to exactly one category.
-- Suppliers and products are many-to-many through `supplier_products`. Each supplier-product offer belongs to exactly one supplier and one product. `(supplier_id, product_id)` is unique, so a supplier has at most one offer row for a given product.
-- A requisition can have zero or many item rows; each item references exactly one requisition and one product. A product can appear on many requisitions, but only once within a given requisition.
-- A requisition can produce zero or many purchase orders, including orders to different suppliers. Each purchase order belongs to exactly one requisition and one supplier.
-- A purchase order can contain zero or many order lines. Each line is tied to a requisition item and a supplier offer for the same product.
-- A purchase order can have zero or many approval-decision rows. Each decision belongs to exactly one order and one user. Repeated decisions by the same approver on the same order are allowed; the table records completed decisions only.
-- A purchase order can have zero or many goods receipts (for partial deliveries). Each receipt belongs to exactly one purchase order and has exactly one receiving user.
-- A goods receipt can have zero or many receipt-item rows under the current DDL; each receipt item belongs to exactly one receipt. The composite FKs ensure its `purchase_order_id` matches the receipt header and its `(purchase_order_id, product_id)` identifies a real line on that exact purchase order.
-- A purchase-order line can be referenced by zero or many receipt-item rows across multiple receipts. This is the relationship that supports partial deliveries.
-- A product can have zero or one inventory-balance row. If present, that row is keyed by `product_id` and belongs to exactly one product. This schema models one stock pool per product; it does not yet model warehouses or locations.
-- A product can have zero or many inventory movements. Each movement belongs to exactly one product. `performed_by` is nullable: a movement may have no recorded user, while a user may be associated with many movements.
-- A goods-receipt item can have zero or one linked inventory movement because `goods_receipt_item_id` is nullable and unique. A `receipt` movement must reference a receipt item; `issue` and `adjustment` movements must not. A receipt line with zero accepted quantity does not need a stock-in movement.
-- `idempotency_records` has no relational cardinality to the business entities because it declares no FKs. `(operation, idempotency_key)` uniquely identifies a request within an operation scope.
+## Relationships and cardinality
 
-## Key and integrity constraints
+### Authentication and role-based access control
 
-| Table                        | Primary / unique keys                                                            | Important checks and foreign-key rules                                                                                                                                                                                                                                                                                                                                                        |
-| ---------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `users`                      | `PK(id)`; `UNIQUE(email)`                                                        | `email` and `password_hash` are required and nonblank. `is_active` and timestamps are required.                                                                                                                                                                                                                                                                                               |
-| `suppliers`                  | `PK(id)`                                                                         | `name` is required and nonblank. `contact_email` and `contact_phone` are nullable. `is_active` and timestamps are required.                                                                                                                                                                                                                                                                   |
-| `categories`                 | `PK(id)`; `UNIQUE(name)`                                                         | `name` is required and nonblank; `description` is nullable.                                                                                                                                                                                                                                                                                                                                   |
-| `products`                   | `PK(id)`; `UNIQUE(sku)`                                                          | `sku` and `name` are required and nonblank; `unit_price >= 0`; `category_id` is required. Category FK: `ON UPDATE CASCADE ON DELETE RESTRICT`.                                                                                                                                                                                                                                                |
-| `supplier_products`          | `PK(id)`; `UNIQUE(supplier_id, product_id)`; `UNIQUE(supplier_id, supplier_sku)` | `supplier_sku` is required and nonblank; `unit_price > 0`. Both FKs use `ON UPDATE CASCADE ON DELETE RESTRICT`.                                                                                                                                                                                                                                                                               |
-| `purchase_requisitions`      | `PK(id)`                                                                         | `requester_id` references `users(id)`; status is one of `draft`, `submitted`, `approved`, `rejected`, `cancelled`. Requester FK uses `ON UPDATE CASCADE ON DELETE RESTRICT`.                                                                                                                                                                                                                  |
-| `purchase_requisition_items` | `PK(id)`; `UNIQUE(purchase_requisition_id, product_id)`                          | `quantity > 0`. Requisition FK uses `ON UPDATE CASCADE ON DELETE CASCADE`; product FK uses `ON UPDATE CASCADE ON DELETE RESTRICT`.                                                                                                                                                                                                                                                            |
-| `purchase_orders`            | `PK(id)`; `UNIQUE(id, purchase_requisition_id, supplier_id)`                     | `purchase_requisition_id` and `supplier_id` are required FKs. Status is one of `draft`, `pending_approval`, `approved`, `rejected`, `issued`, `partially_received`, `received`, `cancelled`. Both FKs use `ON UPDATE CASCADE ON DELETE RESTRICT`. The three-column unique key is the target of the order-line context FK.                                                                     |
-| `purchase_order_items`       | `PK(id)`; `UNIQUE(purchase_order_id, product_id)`                                | `quantity > 0`; `unit_price > 0`. See the composite-FK rules below.                                                                                                                                                                                                                                                                                                                           |
-| `purchase_order_approvals`   | `PK(id)`                                                                         | Status is `approved` or `rejected`. Order and approver FKs use `ON UPDATE CASCADE ON DELETE RESTRICT`. There is deliberately no unique constraint on `(purchase_order_id, approver_id)`, preserving repeated decision history.                                                                                                                                                                |
-| `goods_receipts`             | `PK(id)`; `UNIQUE(id, purchase_order_id)`                                        | `purchase_order_id` and `received_by` are required. Status is `draft`, `posted`, or `cancelled`. Delivery reference is nullable but nonblank when supplied. A posted receipt requires `posted_at`; draft/cancelled receipts require it to be null; `posted_at >= received_at`. Both FKs use `ON UPDATE CASCADE ON DELETE RESTRICT`.                                                           |
-| `goods_receipt_items`        | `PK(id)`; `UNIQUE(goods_receipt_id, product_id)`; `UNIQUE(id, product_id)`       | Accepted and rejected quantities must both be nonnegative, and their sum must be positive. Composite FKs enforce receipt-header context and an existing purchase-order product line. Both use `ON UPDATE CASCADE ON DELETE RESTRICT`.                                                                                                                                                         |
-| `inventory_movements`        | `PK(id)`; `UNIQUE(goods_receipt_item_id)` (nullable)                             | `product_id` is required. Receipt movements require a positive `quantity_delta` and a receipt-item reference; issue movements require a negative delta and no receipt-item reference; adjustments require a nonzero delta and no receipt-item reference. Product and receipt-item FKs use `ON UPDATE CASCADE ON DELETE RESTRICT`; `performed_by` uses `ON UPDATE CASCADE ON DELETE SET NULL`. |
-| `inventory_balances`         | `PK(product_id)`                                                                 | One row per product; `quantity_on_hand >= 0`. Product FK uses `ON UPDATE CASCADE ON DELETE RESTRICT`.                                                                                                                                                                                                                                                                                         |
-| `idempotency_records`        | `PK(id)`; `UNIQUE(operation, idempotency_key)`                                   | Operation/key must be nonblank; request hash must be 64 lowercase hexadecimal characters; status is `processing`, `completed`, or `failed`; optional response code must be 100–599. Processing rows have no response code/completion time; completed/failed rows require both. `expires_at > created_at`. No FKs are declared.                                                                |
+- `users` to `user_roles` and `roles` to `user_roles` are one-to-many. `user_roles` is an explicit join model with a composite primary key `(user_id, role_id)` and cascading deletes from either parent.
+- `roles` to `role_permissions` and `permissions` to `role_permissions` are one-to-many. `role_permissions` is an explicit join model with composite primary key `(role_id, permission_id)` and cascading deletes from either parent.
+- A user can own many refresh sessions. Each refresh session belongs to one user. A nullable, unique `replaced_by_session_id` links a prior session to the replacement session; the relation is self-referential and uses `ON DELETE SET NULL`.
 
-### Composite foreign keys on `purchase_order_items`
+### Suppliers and catalogue
 
-These are central integrity rules and should remain visible in the ERD:
+- A supplier can have many contacts and supplier-product offers. Each contact belongs to one supplier; deleting a supplier cascades to its contacts. A partial unique index allows at most one contact per supplier where both `is_primary` and `is_active` are true.
+- Categories classify products; each product belongs to one category. The category FK uses `ON DELETE RESTRICT`.
+- Suppliers and products form a many-to-many relation through `supplier_products`. `(supplier_id, product_id)` ensures one offer per supplier/product pair; `(supplier_id, supplier_sku)` prevents duplicate supplier SKUs within a supplier.
 
-1. `(purchase_order_id, purchase_requisition_id, supplier_id)` references `purchase_orders(id, purchase_requisition_id, supplier_id)`. This ensures the line's requisition and supplier match its order header. The parent three-column key is explicitly declared `UNIQUE`.
-2. `(purchase_requisition_id, product_id)` references `purchase_requisition_items(purchase_requisition_id, product_id)`. This ensures the product is present on the source requisition. The target pair is explicitly declared `UNIQUE`.
-3. `(supplier_id, product_id)` references `supplier_products(supplier_id, product_id)`. This ensures the selected supplier offers the product. The target pair is explicitly declared `UNIQUE`.
-4. `product_id` also has a direct FK to `products(id)`.
+### Requisitions, purchase orders, and approvals
 
-For the three-column order-context FK, deleting the parent purchase order cascades to its order items. The requisition-item, supplier-product, and direct product FKs use `ON UPDATE CASCADE ON DELETE RESTRICT`.
+- A user can request many requisitions; each requisition has one requester.
+- A requisition contains zero or more requisition items. A product can appear at most once per requisition through `(purchase_requisition_id, product_id)` uniqueness.
+- A requisition can result in multiple purchase orders, including orders to different suppliers. Each order references one requisition and one supplier.
+- A purchase order contains zero or more order items. Each line is constrained to the exact purchase-order header, requisition item, and supplier offer using composite foreign keys. The product ID is also referenced directly by `product_id`.
+- `Approval` maps to the historical physical table `purchase_order_approvals`. Each decision belongs to one purchase order and one approving user. An order and an approver may have multiple decision rows over time; the model does not impose a unique pair.
 
-### Composite foreign keys on receiving and inventory tables
+### Receiving and inventory
 
-These keys ensure receipt lines and movements cannot silently drift away from their purchase-order/product context:
+- A purchase order can have many goods receipts to support partial deliveries. Each receipt belongs to one purchase order and one receiving user.
+- A receipt contains one or more receipt items. Composite foreign keys ensure the receipt item references the matching order and a product line on that order.
+- A product can have zero or one inventory-balance row. `inventory_balances.product_id` is both its PK and FK, so there is at most one current balance per product. This model is a single stock pool; warehouse/location inventory is not modelled yet.
+- A product has many inventory movements. A movement can optionally identify the user who performed it. A goods-receipt item can have at most one linked inventory movement because `goods_receipt_item_id` is nullable and unique.
+- The initial migration adds a second composite FK `(goods_receipt_item_id, product_id) -> goods_receipt_items(id, product_id)`. This ensures a receipt movement cannot reference a receipt line for another product. The ordinary single-column Prisma relation remains nullable and Prisma-compatible.
 
-1. `goods_receipts(id, purchase_order_id)` is unique. `goods_receipt_items(goods_receipt_id, purchase_order_id)` references that pair, ensuring the line's purchase-order ID matches its receipt header.
-2. `purchase_order_items(purchase_order_id, product_id)` is unique. `goods_receipt_items(purchase_order_id, product_id)` references that pair, ensuring the received product is a line on that exact purchase order.
-3. `goods_receipt_items(id, product_id)` is unique. `inventory_movements(goods_receipt_item_id, product_id)` references that pair, ensuring a receipt movement's product matches its receipt line. Since `goods_receipt_item_id` is nullable, issue and adjustment movements can have no receipt-line reference.
-4. `inventory_balances.product_id` is both its primary key and a foreign key to `products(id)`, enforcing at most one current balance row per product.
+### Idempotency and audit
 
-All four receiving/inventory composite or direct FKs use the update/delete actions listed in the table above. In particular, receipt headers, receipt lines, purchase-order lines, products, and referenced users cannot be deleted while protected by their required `RESTRICT` relationships. `inventory_movements.performed_by` is the exception: deleting the user sets that nullable actor reference to `NULL`.
+- `idempotency_records` is intentionally standalone and has no FK to users, orders, receipts, or other business rows. `(operation, idempotency_key)` uniquely identifies an operation-scoped request.
+- `audit_logs.actor_id` is nullable and references `users.id` with `ON DELETE SET NULL`. `entity_type` and `entity_id` form a polymorphic reference and deliberately have no FK to a single business table.
 
-## Important modelling notes
+## PostgreSQL integrity rules
 
-- `products.unit_price` is a product-level/reference price; `supplier_products.unit_price` is the supplier's current offer price; `purchase_order_items.unit_price` is the agreed price snapshot captured for that order line. They are different business facts.
-- `purchase_order_items.purchase_requisition_id` and `supplier_id` intentionally repeat context already available from the purchase-order header. They are controlled duplicated columns used by the composite FK; they must match the header and must not be independently changed by application code.
-- `purchase_requisition_items.quantity` is requested quantity; `purchase_order_items.quantity` is ordered quantity. A requisition can be split across suppliers or purchase orders.
-- `goods_receipt_items.quantity_accepted` and `quantity_rejected` record the delivered outcome for an order line. Both quantities count toward the quantity accounted for on the purchase-order line, but only the accepted quantity increases stock.
-- `inventory_movements` is the stock ledger. `inventory_balances` is the current per-product balance maintained from ledger movements. They are not interchangeable: the balance must reconcile with the sum of the product's movement deltas.
-- `idempotency_records` is request-processing metadata, not a business document. The current schema intentionally has no FK from an idempotency row to a receipt or purchase order.
-- Line totals and order totals are derived (`quantity * unit_price`, then summed); they are not stored as columns in this schema.
-- The current schema does not enforce the cross-row rule that the sum of ordered quantities cannot exceed the requested quantity. That remains an application/workflow rule to enforce and test.
-- The current schema also does not enforce by declarative constraints that cumulative accepted plus rejected quantities across receipts cannot exceed an order-line quantity, that each accepted receipt quantity has exactly one matching receipt movement, or that `inventory_balances` equals the ledger sum. These rules must be kept consistent by the transactional workflow (or later database procedures/triggers).
-- Approval rows represent completed decisions only. A pending order remains represented by `purchase_orders.status = 'pending_approval'`; no pending approval row is required.
+Prisma schema validation does not prove that the local database has every migrated constraint. The initial migration includes these SQL-only rules in addition to the PK, FK, unique, and index definitions represented by Prisma.
 
-## Transaction boundaries and atomic write sets
+### CHECK constraints
 
-The examples in `database/sql-practice/017_transactions.sql` demonstrate that a business operation must be committed as one unit, not as independent commits per table. A failure in any required write must roll back every other write in that operation. The row locks and validation queries described below are reads/locks, not additional writes.
+| Table                        | CHECK rules                                                                                                                                                          |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`                      | nonblank email; nonblank password hash                                                                                                                               |
+| `roles`                      | nonblank name                                                                                                                                                        |
+| `permissions`                | nonblank permission code                                                                                                                                             |
+| `refresh_sessions`           | nonblank token hash; expiry after creation; a session cannot replace itself                                                                                          |
+| `suppliers`                  | nonblank name                                                                                                                                                        |
+| `supplier_contacts`          | nonblank name; optional email/phone must be nonblank when supplied                                                                                                   |
+| `categories`                 | nonblank name                                                                                                                                                        |
+| `products`                   | nonblank SKU/name; unit price non-negative                                                                                                                           |
+| `supplier_products`          | nonblank supplier SKU; unit price positive                                                                                                                           |
+| `purchase_requisitions`      | status in `draft`, `submitted`, `approved`, `rejected`, `cancelled`                                                                                                  |
+| `purchase_requisition_items` | quantity positive                                                                                                                                                    |
+| `purchase_orders`            | status in `draft`, `pending_approval`, `approved`, `rejected`, `issued`, `partially_received`, `received`, `cancelled`                                               |
+| `purchase_order_items`       | quantity and unit price positive                                                                                                                                     |
+| `purchase_order_approvals`   | status is `approved` or `rejected`                                                                                                                                   |
+| `goods_receipts`             | status allowlist; optional delivery reference nonblank; `posted_at` present iff posted; posting not before receipt                                                   |
+| `goods_receipt_items`        | accepted/rejected quantities non-negative; their sum positive                                                                                                        |
+| `inventory_balances`         | quantity on hand non-negative                                                                                                                                        |
+| `inventory_movements`        | movement type and quantity sign are consistent; receipt movements require a receipt item; issue/adjustment movements do not                                          |
+| `idempotency_records`        | nonblank operation/key; lowercase 64-hex request hash; valid status and HTTP response code; response/completion fields consistent with status; expiry after creation |
+| `audit_logs`                 | nonblank action, entity type, and entity ID                                                                                                                          |
 
-### 1. Purchase-order approval
+The partial unique index `uq_supplier_contacts_one_primary_per_supplier` enforces at most one active primary contact per supplier. The migration also adds `fk_inventory_movements_receipt_item_product`, the composite receipt-item/product FK described above.
 
-**Transaction boundary:** from the `BEGIN` that starts the approval decision through the `COMMIT` after both the order status and decision history are persisted.
+### Composite foreign keys
 
-1. Lock the target `purchase_orders` row with `SELECT ... FOR UPDATE` before checking or changing its pending state. This prevents concurrent approval attempts from deciding against a stale status.
-2. Update `purchase_orders.status` and `purchase_orders.updated_at` (for example, `pending_approval` to `approved`).
-3. Insert the completed decision into `purchase_order_approvals` with the order ID, approver ID, decision status, and decision timestamp.
-4. Commit only after both writes succeed.
+| Child table and columns                                                         | Referenced table and columns                                      | Purpose                                                                        |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `purchase_order_items(purchase_order_id, purchase_requisition_id, supplier_id)` | `purchase_orders(id, purchase_requisition_id, supplier_id)`       | Prevents a line from diverging from its order header's requisition or supplier |
+| `purchase_order_items(purchase_requisition_id, product_id)`                     | `purchase_requisition_items(purchase_requisition_id, product_id)` | Ensures the ordered product was requested on that requisition                  |
+| `purchase_order_items(supplier_id, product_id)`                                 | `supplier_products(supplier_id, product_id)`                      | Ensures the selected supplier offers the ordered product                       |
+| `goods_receipt_items(goods_receipt_id, purchase_order_id)`                      | `goods_receipts(id, purchase_order_id)`                           | Ensures the receipt item belongs to the matching receipt/order                 |
+| `goods_receipt_items(purchase_order_id, product_id)`                            | `purchase_order_items(purchase_order_id, product_id)`             | Ensures the received product is a line on the receipt's order                  |
+| `inventory_movements(goods_receipt_item_id, product_id)`                        | `goods_receipt_items(id, product_id)`                             | Ensures a receipt movement points to the same product as its receipt line      |
 
-**Writes that must succeed or roll back together:**
+## Verification against PostgreSQL
 
-- The `purchase_orders` row update (`status`, `updated_at`).
-- The corresponding `purchase_order_approvals` insert.
+Run the read-only verification script after migration and seed:
 
-If either the status update or the approval-history insert fails, the transaction must roll back. Otherwise the database could show an approved order without its approval record, or an approval record without the matching order state.
+```powershell
+psql -h localhost -p 5432 -U postgres -d procurement_db `
+  -v ON_ERROR_STOP=1 `
+  -f .\prisma\sql\verify-initial-schema.sql
+```
 
-The rollback exercise also demonstrates a second decision round. Its temporary `purchase_orders` update to `pending_approval`, `purchase_order_approvals` insert with `rejected`, and final `purchase_orders` update to `rejected` are all inside the same transaction. `ROLLBACK` must undo all three writes: the previously committed `approved` order status and approval row remain, while the temporary rejection row disappears.
+The script checks the expected FK column mappings, primary/unique keys, all named CHECK constraints (and that they are validated), the partial unique index, and the seed counts (6 roles, 19 permissions, 46 role-permission grants). It creates only temporary session tables and does not alter application data or schema objects. A successful run prints a `PASS` summary; any missing or unvalidated required constraint raises an exception.
 
-### 2. Goods receipt and stock update
+## Transaction invariants not fully enforced by declarative DDL
 
-**Transaction boundary:** from the `BEGIN` before locking the relevant purchase-order line(s) through the `COMMIT` after the receipt is posted, the inventory balance is updated, the purchase-order status is refreshed, and the idempotency response is completed.
+The following remain transaction/application responsibilities:
 
-1. Lock the affected `purchase_order_items` row(s) with `SELECT ... FOR UPDATE` before calculating remaining quantity. Every receipt writer for the same order line must take the same lock before checking existing receipts. This serializes competing partial-receipt attempts.
-2. Validate the outstanding quantity against prior non-cancelled receipts. The cumulative `quantity_accepted + quantity_rejected` must not exceed the ordered quantity.
-3. Insert the `idempotency_records` row in `processing` state using `(operation, idempotency_key)` and the request hash. The unique key permits only one record per operation/key. On a conflict, application logic must read the existing row, compare the request hash, and avoid re-running a completed request; `ON CONFLICT DO NOTHING` by itself is not a complete idempotency implementation.
-4. Insert the `goods_receipts` header in `draft` state.
-5. Insert the related `goods_receipt_items` rows with accepted and rejected quantities. The composite FKs ensure each item belongs to the correct receipt/order and matches an actual purchase-order product line.
-6. Insert one `inventory_movements` row for each positive accepted quantity, using `movement_type = 'receipt'` and `quantity_delta = quantity_accepted`. Rejected quantity does not create an inventory movement. `UNIQUE(goods_receipt_item_id)` is a second layer against recording the same receipt line twice.
-7. Insert or increment the product's `inventory_balances` row from the newly inserted movement(s). Only newly inserted movement rows should contribute to the increment; a replayed/duplicate movement must not increment the balance again.
-8. Update the `goods_receipts` header from `draft` to `posted`, setting `posted_at` and `updated_at`, only after the matching inventory movement(s) have been created.
-9. Recalculate and update `purchase_orders.status` and `updated_at` from posted receipt quantities (`partially_received` or `received`). In this calculation, accepted plus rejected quantity counts toward completing the order line.
-10. Update the same `idempotency_records` row from `processing` to `completed`, storing the response status/body and `completed_at`.
-11. Commit only after every required write has succeeded and the final state has been checked.
+- Purchase-order approval must atomically update `purchase_orders.status` / `updated_at` and insert the approval decision.
+- Posting a goods receipt must atomically persist the receipt state, receipt items, inventory movement(s), inventory-balance upsert(s), and purchase-order status update.
+- A retry with the same `(operation, idempotency_key)` must compare request hashes and replay a prior completed response or reject a mismatched request. Uniqueness prevents duplicate idempotency rows; it does not alone prevent duplicate business execution.
+- Stock must not become negative as a result of an issue or adjustment. The row-level balance CHECK prevents a negative stored balance, but concurrent updates still require correct locking/transaction behavior.
 
-**Writes that must succeed or roll back together:**
-
-- `idempotency_records`: insert the request record, then update it to the completed response.
-- `goods_receipts`: insert the draft header, then update it to `posted` with its posting timestamp.
-- `goods_receipt_items`: insert every receipt line.
-- `inventory_movements`: insert the accepted-quantity stock movement(s).
-- `inventory_balances`: insert or increment the affected product balance(s).
-- `purchase_orders`: update the order status and timestamp derived from the posted receipts.
-
-These writes form one atomic goods-receipt/stock-posting operation. If any required write fails, roll back the whole set. The database must not retain a receipt without its lines, a posted receipt without its accepted-quantity movement, a movement without the corresponding balance update, a stale purchase-order status, or a completed idempotency response for an operation whose business writes did not commit.
-
-**Important quantity distinction:** accepted quantity increases inventory; rejected quantity does not. Both accepted and rejected quantities count toward the purchase-order line's received/accounted quantity and therefore affect whether the order is partially or fully received.
-
-### Transaction invariants not fully enforced by DDL
-
-The foreign keys, unique constraints, and checks prevent many invalid references and row-level values, but they do not enforce every cross-row workflow invariant. The transaction/application layer must enforce all of the following:
-
-- Cumulative accepted plus rejected quantity across non-cancelled receipts for a purchase-order product line does not exceed the ordered quantity.
-- A receipt line with accepted quantity greater than zero gets one matching receipt movement whose `quantity_delta` equals that accepted quantity; a receipt line with zero accepted quantity gets no positive stock-in movement.
-- Inventory balance changes only when a new movement is inserted, and each product's `inventory_balances.quantity_on_hand` reconciles to the sum of its `inventory_movements.quantity_delta` values (subject to the initial-balance policy).
-- The receipt is posted only after its corresponding inventory movement(s) and balance update succeed.
-- The purchase-order status is derived from posted receipts, not unposted drafts or cancelled receipts.
-- The idempotency record's request hash must match on retries for the same `(operation, idempotency_key)`. Application logic must detect an existing key and either replay its completed response or reject a mismatched request; the unique constraint alone prevents duplicate records, not duplicate business execution.
-
-Keep the lock, validations, receipt writes, inventory writes, order-status update, and idempotency completion on the same database connection and in the same transaction. Do not split this workflow into separate per-table commits.
-
-## Source of truth
-
-The ERD and transaction notes are based on the raw-SQL practice files:
-
-- `database/sql-practice/001_core_tables.sql`
-- `database/sql-practice/002_constraints.sql`
-- `database/sql-practice/006_supplier_products.sql`
-- `database/sql-practice/008_purchase_requisitions.sql`
-- `database/sql-practice/009_purchase_orders.sql`
-- `database/sql-practice/010_purchase_order_approvals.sql`
-- `database/sql-practice/014_procurement_workflow_seed.sql`
-- `database/sql-practice/016_receiving_inventory.sql`
-- `database/sql-practice/017_transactions.sql`
-- `docs/normalization-decisions.md`
+Keep each workflow's validations and dependent writes on one database connection and in one transaction. The full raw-SQL transaction exercises remain in `database/sql-practice/017_transactions.sql` as reference material.

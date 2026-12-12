@@ -2,7 +2,7 @@
 
 A backend API for an organization's procurement operations. The planned workflow covers supplier and product management, purchase requisitions, purchase orders, approvals, goods receipt, inventory movements, and audit history.
 
-> **Current status (D25):** The NestJS application foundation is initialized. The modular application structure, environment validation, Prisma/PostgreSQL integration, global DTO validation, health endpoints, and Swagger/OpenAPI are configured. The domain modules are architectural boundaries at this stage; their business endpoints and the application data model are implemented incrementally in subsequent tasks.
+> **Current status (D26-T1 through D26-T4 preparation):** The Prisma model set, deterministic RBAC seed, SQL-only integrity constraints, and guarded local migration/backup scripts are defined. The first migration must still be generated and applied on the developer workstation against the verified disposable `procurement_db`; that database operation is not performed from this archive-preparation environment.
 
 ## Technology stack
 
@@ -117,13 +117,15 @@ Global DTO validation transforms incoming payloads, removes no unknown propertie
 
 The SQL exercises under `database/sql-practice/` and their supporting notes are preserved as learning/reference material. They are not run automatically by NestJS and are not applied to the application database during startup.
 
-The Prisma schema and Prisma migrations are the application schema source of truth as the application data model is introduced. The D25 bootstrap does not create or apply a migration, seed application data, reset the database, or execute the SQL learning scripts. Follow the later database tasks before applying schema changes to a database.
+The Prisma schema and committed Prisma migrations are the application schema source of truth. The SQL-practice scripts remain preserved reference material and must not be replayed over the Prisma-managed application schema. See [database migrations and seed](docs/database-migrations.md) for the guarded first-migration workflow. The RBAC seed creates baseline roles and permissions only; it does not create a default user or credential.
 
 ## Existing project documentation
 
 - [Initial database design](docs/database-design.md)
 - [Entity relationship diagram](docs/erd.md)
 - [Normalization decisions](docs/normalization-decisions.md)
+- [Prisma schema decisions](docs/prisma-schema-decisions.md)
+- [Database migrations and deterministic seed](docs/database-migrations.md)
 - [Query performance notes](docs/query-performance.md)
 - [SQL practice guide](database/sql-practice/README.md)
 
