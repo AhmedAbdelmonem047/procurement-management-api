@@ -1,0 +1,11 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Application models and migrations are introduced in D26.
+// The earlier database/sql-practice scripts are preserved as learning/reference material.

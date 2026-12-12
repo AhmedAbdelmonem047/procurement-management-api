@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build output and generated reports
+dist/
+coverage/
+.nest/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Generated Prisma Client (generated from prisma/schema.prisma)
+src/generated/prisma/
+
+# Logs
+*.log
+npm-debug.log*
