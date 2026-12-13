@@ -2,7 +2,7 @@
 
 A backend API for an organization's procurement operations. The planned workflow covers supplier and product management, purchase requisitions, purchase orders, approvals, goods receipt, inventory movements, and audit history.
 
-> **Current status (D26-T1 through D26-T4 preparation):** The Prisma model set, deterministic RBAC seed, SQL-only integrity constraints, and guarded local migration/backup scripts are defined. The first migration must still be generated and applied on the developer workstation against the verified disposable `procurement_db`; that database operation is not performed from this archive-preparation environment.
+> **Current status (D27-T3 / D27-T4 authorization foundation):** Authentication supports registration, scrypt password hashing, login, refresh-token rotation, replay detection, and logout. Global JWT, role, and permission guards protect routes by default. `GET /users/me` exposes the authenticated principal for verification. The seeded supplier, catalogue, requisition, and purchase-order permission policy is documented in `docs/authorization.md`. Supplier, product, and procurement modules do not yet contain controllers or resource routes; those route policies are ready to apply as the controllers are introduced.
 
 ## Technology stack
 
@@ -11,6 +11,7 @@ A backend API for an organization's procurement operations. The planned workflow
 - **Database:** PostgreSQL
 - **Data access:** Prisma 7 with the PostgreSQL driver adapter (`@prisma/adapter-pg`)
 - **Configuration:** `@nestjs/config` with Zod-based environment validation
+- **Authentication:** Node.js `crypto` (`scrypt` password hashing and HMAC-SHA-256 JWT signing)
 - **Request validation:** `class-validator`, `class-transformer`, and a global NestJS `ValidationPipe`
 - **API documentation:** Swagger/OpenAPI through `@nestjs/swagger`
 
@@ -18,19 +19,19 @@ A backend API for an organization's procurement operations. The planned workflow
 
 The backend uses a **modular monolith**. Business capabilities are separated into NestJS modules within one deployable application; they are not independent microservices.
 
-| Module        | Responsibility                                         |
-| ------------- | ------------------------------------------------------ |
-| `auth`        | Authentication and session-related functionality       |
-| `users`       | User accounts and user-facing operations               |
-| `suppliers`   | Supplier records and contacts                          |
-| `products`    | Product catalog and categories                         |
-| `procurement` | Requisitions, purchase orders, and approval workflows  |
-| `inventory`   | Goods receipt, stock balances, and inventory movements |
-| `audit`       | Audit history for important business actions           |
-| `common`      | Cross-cutting concerns shared between modules          |
-| `health`      | Process liveness and database readiness endpoints      |
-| `prisma`      | Shared Prisma Client service and database access       |
-| `config`      | Environment parsing and validation                     |
+| Module        | Responsibility                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `auth`        | Registration, password hashing, JWT issuance, refresh rotation/replay detection, and session revocation |
+| `users`       | User accounts and user-facing operations                                                                |
+| `suppliers`   | Supplier records and contacts                                                                           |
+| `products`    | Product catalog and categories                                                                          |
+| `procurement` | Requisitions, purchase orders, and approval workflows                                                   |
+| `inventory`   | Goods receipt, stock balances, and inventory movements                                                  |
+| `audit`       | Audit history for important business actions                                                            |
+| `common`      | Cross-cutting concerns shared between modules                                                           |
+| `health`      | Process liveness and database readiness endpoints                                                       |
+| `prisma`      | Shared Prisma Client service and database access                                                        |
+| `config`      | Environment parsing and validation                                                                      |
 
 The domain modules are kept separate for maintainability, but they run in the same NestJS application and share the PostgreSQL database through Prisma. Microservices, message brokers, and distributed deployment are deliberately out of scope at this stage.
 
@@ -61,15 +62,19 @@ Create your local environment file from the committed example:
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and replace `CHANGE_ME` in `DATABASE_URL` with the password for your local PostgreSQL user. Keep `.env` local; it is ignored by Git. Never put real credentials in source code or commit them.
+Edit `.env` and replace `CHANGE_ME` in `DATABASE_URL` with the password for your local PostgreSQL user. Generate independent values for `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` using the command shown in `.env.example`. Keep `.env` local; it is ignored by Git. Never put real credentials or signing secrets in source code or commit them.
 
 The application currently validates these variables:
 
-| Variable       | Purpose                                                                          | Example/default                                                               |
-| -------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `NODE_ENV`     | Runtime environment; accepted values are `development`, `test`, and `production` | `development`                                                                 |
-| `PORT`         | HTTP port; must be an integer from 1 to 65535                                    | `3000`                                                                        |
-| `DATABASE_URL` | PostgreSQL connection URL                                                        | `postgresql://postgres:CHANGE_ME@localhost:5432/procurement_db?schema=public` |
+| Variable                  | Purpose                                                                          | Example/default                                                               |
+| ------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `NODE_ENV`                | Runtime environment; accepted values are `development`, `test`, and `production` | `development`                                                                 |
+| `PORT`                    | HTTP port; must be an integer from 1 to 65535                                    | `3000`                                                                        |
+| `DATABASE_URL`            | PostgreSQL connection URL                                                        | `postgresql://postgres:CHANGE_ME@localhost:5432/procurement_db?schema=public` |
+| `JWT_ACCESS_SECRET`       | Unique secret for signing access tokens (minimum 32 characters)                  | Generate a random 48-byte value                                               |
+| `JWT_REFRESH_SECRET`      | Different unique secret for signing refresh tokens (minimum 32 characters)       | Generate another random 48-byte value                                         |
+| `JWT_ACCESS_TTL_SECONDS`  | Access-token lifetime in seconds (60–3600)                                       | `900` (15 minutes)                                                            |
+| `JWT_REFRESH_TTL_SECONDS` | Refresh-token lifetime in seconds (300–2592000)                                  | `604800` (7 days)                                                             |
 
 ### 3. Generate Prisma Client
 
@@ -92,9 +97,34 @@ The API listens on `http://localhost:3000` by default. Change `PORT` in `.env` i
 ```powershell
 npm run typecheck
 npm run build
+npm run test:auth
 ```
 
 The build script generates Prisma Client before compiling the NestJS application.
+
+## Authentication and authorization
+
+With the application running, the authentication module exposes:
+
+| Method | URL              | Purpose                                                                                              |
+| ------ | ---------------- | ---------------------------------------------------------------------------------------------------- |
+| `POST` | `/auth/register` | Create an account. The password is stored as a salted scrypt hash, never as plaintext.               |
+| `POST` | `/auth/login`    | Verify credentials and issue an access JWT plus a refresh JWT.                                       |
+| `POST` | `/auth/refresh`  | Rotate a refresh JWT, revoke the old session, and issue a new token pair.                            |
+| `POST` | `/auth/logout`   | Revoke the refresh session represented by the supplied refresh JWT.                                  |
+| `GET`  | `/users/me`      | Return the authenticated user and current database-backed roles/permissions. Requires an access JWT. |
+
+Registration and login accept `email` and `password`. Emails are normalized to lowercase. Passwords must contain 12–128 characters. Login rejects unknown, inactive, and password-mismatch accounts with the same `401` response.
+
+Access JWTs are signed with `JWT_ACCESS_SECRET`; refresh JWTs use the separate `JWT_REFRESH_SECRET`. Both use HS256 and include issuer, audience, subject, token type, issue time, expiry, and a unique token ID. Login and refresh store only a SHA-256 digest of each refresh JWT in `refresh_sessions`, along with its expiry and available user-agent/IP metadata. The raw refresh token is returned only in the HTTP response.
+
+Send `POST /auth/refresh` with `{ "refreshToken": "<current-refresh-token>" }` to rotate a session. The old session is revoked and its `replaced_by_session_id` points to the new session. Rotation is serialized with a PostgreSQL row lock inside a transaction, so concurrent attempts cannot both succeed. Reuse of a previously rotated token is treated as a replay: all of that user’s still-active refresh sessions are revoked. Send the same JSON shape to `POST /auth/logout` to revoke the represented session and any sessions rotated from it; independent sessions on other devices remain signed in. Both endpoints return `401` for invalid, expired, or revoked tokens.
+
+Logout revokes refresh-token renewal for that session. Already-issued access JWTs remain cryptographically valid until expiry, but every protected request reloads the account status and roles/permissions from PostgreSQL. The global `JwtAuthGuard` rejects inactive/deleted accounts; role and permission changes are effective on the next request. This does not invalidate the JWT cryptographically or add an access-token denylist.
+
+The scrypt hash format stores its algorithm parameters and random salt with the derived key, allowing password verification without storing the original password. Keep the two JWT secrets private and independently generated.
+
+The global guards require a Bearer access JWT on all matched routes unless they are explicitly decorated with `@Public()`. Use `@Roles(...)` for direct role restrictions, `@Permissions(...)` to require all listed permission codes, `@AnyPermissions(...)` to require at least one, and `@CurrentUser()` to access the authenticated principal. The role/permission assignments are read from PostgreSQL for every protected request. See [authentication and authorization policies](docs/authorization.md) for the role-to-permission matrix and ownership rules.
 
 ## API documentation and health checks
 

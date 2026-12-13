@@ -1,8 +1,4 @@
-import {
-  Controller,
-  Get,
-  ServiceUnavailableException,
-} from "@nestjs/common";
+import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
 import {
   ApiOkResponse,
   ApiOperation,
@@ -10,8 +6,10 @@ import {
   ApiTags,
 } from "@nestjs/swagger";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { Public } from "../common/authorization/authorization.decorators.js";
 
 @ApiTags("health")
+@Public()
 @Controller("health")
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
@@ -29,7 +27,9 @@ export class HealthController {
 
   @Get("ready")
   @ApiOperation({ summary: "Check PostgreSQL readiness" })
-  @ApiOkResponse({ description: "The API can execute a query against PostgreSQL." })
+  @ApiOkResponse({
+    description: "The API can execute a query against PostgreSQL.",
+  })
   @ApiResponse({ status: 503, description: "PostgreSQL is unavailable." })
   async getReadiness(): Promise<{
     status: string;
