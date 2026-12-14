@@ -3,10 +3,14 @@ import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module.js";
+import { ApiExceptionFilter } from "./common/filters/api-exception.filter.js";
+import { BigIntSerializerInterceptor } from "./common/interceptors/bigint-serializer.interceptor.js";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
+  app.useGlobalFilters(new ApiExceptionFilter());
+  app.useGlobalInterceptors(new BigIntSerializerInterceptor());
 
   app.useGlobalPipes(
     new ValidationPipe({

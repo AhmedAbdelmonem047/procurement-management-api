@@ -72,8 +72,10 @@ covered merely because `prisma validate` succeeds.
 - Inventory movement type/sign/receipt-reference consistency.
 - Idempotency request hash format, response status range, completion-state
   consistency, and `expiresAt > createdAt`.
-- At most one primary supplier contact per supplier (a partial unique index is
-  needed if this invariant is required in the database).
+- At most one active primary supplier contact per supplier is enforced by the
+  SQL-only partial unique index `uq_supplier_contacts_one_primary_per_supplier`
+  in the initial migration. Contact create/update operations also serialize on
+  the supplier row before replacing the primary contact.
 
 Cross-row rules such as total received quantity not exceeding an order line,
 ledger/balance reconciliation, and atomic receipt posting remain transaction

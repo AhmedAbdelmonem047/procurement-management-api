@@ -56,28 +56,19 @@ The role and permission names below are sourced from `prisma/seed.ts`. Permissio
 
 For a requisition read endpoint, use `@AnyPermissions("requisitions.read.own", "requisitions.read.all")` to allow either class of reader. The service/controller must still filter the returned rows: users with only `requisitions.read.own` may see only records whose `requesterId` matches `@CurrentUser().id`; users with `requisitions.read.all` may see all records. The guard grants route access; it does not replace row-level ownership checks.
 
-Example for a future supplier controller:
+The same pattern is now applied to the supplier and catalogue controllers. Supplier and contact operations use the supplier permissions; category, product, and supplier-offer operations use the catalogue permissions. The guards enforce access at the route boundary, while services enforce record-level invariants such as active parent records and supplier/contact relationships.
 
-```ts
-@ApiBearerAuth()
-@Controller("suppliers")
-export class SuppliersController {
-  @Get()
-  @Permissions("suppliers.read")
-  findAll() {
-    /* supplier query */
-  }
+## Current endpoint coverage
 
-  @Post()
-  @Permissions("suppliers.manage")
-  create() {
-    /* validated supplier creation */
-  }
-}
-```
+The supplier and catalogue modules now enforce the resource policies above:
 
-## Current endpoint coverage and limitation
+- `suppliers.read` protects supplier and supplier-contact reads.
+- `suppliers.manage` protects supplier create/update/deactivate and contact management.
+- `catalog.read` protects category, product, and supplier-offer reads.
+- `catalog.manage` protects category/product create/update/archive and supplier-offer management.
 
-At this stage, the `suppliers`, `products`, and `procurement` NestJS modules contain no controllers or HTTP routes. Their permission constants and route policy matrix are now defined, and the global guards will enforce any route decorated with these policies when the resource controllers are added. No CRUD endpoints were invented as part of an authorization task.
+The suppliers, products, categories, and supplier-offer endpoints are described in [the supplier and catalogue API guide](catalog-api.md). `GET /users/me` remains the protected endpoint for verifying the current user's effective grants.
 
-`GET /users/me` is provided as a protected verification endpoint. It returns the current user's ID, email, active role names, and effective permission codes. It does not expose other users or allow role assignment.
+## D28 authorization verification
+
+Run `npm run test:d28` to execute the D28 unit and HTTP suites. The HTTP suite instantiates the real supplier, contact, category, product, and supplier-offer controllers with the production JWT/role/permission guards. It checks unauthenticated access, the separation between read and manage grants, and that permissions from inactive roles are ignored. The service suite separately tests the business invariants behind those routes.

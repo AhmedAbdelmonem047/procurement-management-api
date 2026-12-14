@@ -158,6 +158,7 @@ model Category {
   id          BigInt  @id(map: "pk_categories") @default(autoincrement()) @db.BigInt
   name        String  @unique(map: "uq_categories_name") @db.VarChar(150)
   description String? @db.Text
+  isActive    Boolean @default(true) @map("is_active")
 
   products Product[]
 

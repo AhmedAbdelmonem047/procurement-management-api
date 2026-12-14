@@ -11,8 +11,11 @@
   "scripts": {
     "build": "nest build",
     "prebuild": "npm run prisma:generate",
-    "format": "prettier --write \"src/**/*.ts\" \"prisma/**/*.prisma\" \"*.ts\"",
+    "pretypecheck": "npm run prisma:generate",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"prisma/**/*.prisma\" \"*.ts\"",
+    "prestart": "npm run prisma:generate",
     "start": "nest start",
+    "prestart:dev": "npm run prisma:generate",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main.js",
@@ -25,7 +28,10 @@
     "db:seed": "npm run prisma:generate && prisma db seed",
     "db:status": "prisma migrate status",
     "test:auth": "tsx --test test/auth-crypto.spec.ts test/auth-dto-validation.spec.ts test/auth-service.spec.ts test/auth-session.spec.ts test/authorization-guards.spec.ts test/authorization-http.spec.ts",
-    "pretest:auth": "npm run prisma:generate"
+    "pretest:auth": "npm run prisma:generate",
+    "test:supplier-catalog": "tsx --test test/supplier-catalog-services.spec.ts test/supplier-catalog-api.spec.ts",
+    "pretest:supplier-catalog": "npm run prisma:generate",
+    "prestart:debug": "npm run prisma:generate"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

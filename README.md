@@ -98,9 +98,10 @@ The API listens on `http://localhost:3000` by default. Change `PORT` in `.env` i
 npm run typecheck
 npm run build
 npm run test:auth
+npm run test:d28
 ```
 
-The build script generates Prisma Client before compiling the NestJS application.
+The build and test scripts generate Prisma Client before running. `test:auth` covers authentication and authorization foundations; `test:d28` covers supplier/catalogue service behavior, HTTP authorization for the D28 routes, and the generated Swagger examples.
 
 ## Authentication and authorization
 
@@ -125,6 +126,10 @@ Logout revokes refresh-token renewal for that session. Already-issued access JWT
 The scrypt hash format stores its algorithm parameters and random salt with the derived key, allowing password verification without storing the original password. Keep the two JWT secrets private and independently generated.
 
 The global guards require a Bearer access JWT on all matched routes unless they are explicitly decorated with `@Public()`. Use `@Roles(...)` for direct role restrictions, `@Permissions(...)` to require all listed permission codes, `@AnyPermissions(...)` to require at least one, and `@CurrentUser()` to access the authenticated principal. The role/permission assignments are read from PostgreSQL for every protected request. See [authentication and authorization policies](docs/authorization.md) for the role-to-permission matrix and ownership rules.
+
+## Supplier and catalogue API
+
+The supplier and catalogue modules now expose protected CRUD-style endpoints for suppliers, supplier contacts, categories, products, and supplier-specific product offers. The endpoint matrix, filters, pagination format, archive rules, and error envelope are documented in [the supplier and catalogue API guide](docs/catalog-api.md). These routes use the existing `suppliers.*` and `catalog.*` RBAC permissions.
 
 ## API documentation and health checks
 

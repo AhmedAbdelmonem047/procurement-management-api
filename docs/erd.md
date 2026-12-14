@@ -124,6 +124,7 @@ erDiagram
         BIGINT id PK
         VARCHAR name UK
         TEXT description
+        BOOLEAN is_active
     }
     PRODUCTS {
         BIGINT id PK

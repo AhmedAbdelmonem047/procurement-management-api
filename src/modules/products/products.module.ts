@@ -1,5 +1,11 @@
 import { Module } from "@nestjs/common";
+import { CategoriesController } from "./categories.controller.js";
+import { ProductsController } from "./products.controller.js";
+import { CategoriesService } from "./categories.service.js";
+import { ProductsService } from "./products.service.js";
 
-/** Catalog boundary: product and category use cases will live here. */
-@Module({})
+@Module({
+  controllers: [CategoriesController, ProductsController],
+  providers: [CategoriesService, ProductsService],
+})
 export class ProductsModule {}
