@@ -1,11 +1,16 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 import { CreateRequisitionDto } from "../src/modules/procurement/dto/create-requisition.dto.js";
+import { CreateRequisitionItemDto } from "../src/modules/procurement/dto/create-requisition-item.dto.js";
 import { RequisitionsService } from "../src/modules/procurement/requisitions.service.js";
 
 function prismaStub(value: Record<string, unknown>): PrismaService {
@@ -268,4 +273,476 @@ test("findOne returns not found when the requisition is absent or outside the ow
   );
 
   await assert.rejects(service.findOne(31n, 7n), NotFoundException);
+});
+
+function transactionalService(transaction: Record<string, any>) {
+  return new RequisitionsService(
+    prismaStub({
+      $transaction: async (callback: (tx: any) => unknown) =>
+        callback(transaction),
+    }),
+  );
+}
+
+test("createDraft creates an empty draft for an active authenticated requester", async () => {
+  let createArgs: Record<string, any> | undefined;
+  const transaction = {
+    $queryRaw: async () => [],
+    user: { findUnique: async () => ({ id: 7n, isActive: true }) },
+    purchaseRequisition: {
+      create: async (args: Record<string, any>) => {
+        createArgs = args;
+        return { id: 41n, requesterId: 7n, status: "draft", items: [] };
+      },
+    },
+  };
+
+  const created = await transactionalService(transaction).createDraft(7n);
+
+  assert.deepEqual(createArgs?.data, { requesterId: 7n });
+  assert.equal((created as { status: string }).status, "draft");
+  assert.deepEqual((created as { items: unknown[] }).items, []);
+});
+
+test("createDraft rejects inactive requesters without creating a requisition", async () => {
+  let createCalled = false;
+  const transaction = {
+    $queryRaw: async () => [],
+    user: { findUnique: async () => ({ id: 7n, isActive: false }) },
+    purchaseRequisition: {
+      create: async () => {
+        createCalled = true;
+        return {};
+      },
+    },
+  };
+
+  await assert.rejects(
+    transactionalService(transaction).createDraft(7n),
+    NotFoundException,
+  );
+  assert.equal(createCalled, false);
+});
+
+test("addItem locks an owned draft, validates the product and creates a line", async () => {
+  let itemCreateArgs: Record<string, any> | undefined;
+  let resultLookup: Record<string, any> | undefined;
+  const transaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+      findUniqueOrThrow: async (args: Record<string, any>) => {
+        resultLookup = args;
+        return { id: 31n, status: "draft", items: [{ productId: 12n }] };
+      },
+    },
+    purchaseRequisitionItem: {
+      count: async () => 1,
+      findFirst: async () => null,
+      create: async (args: Record<string, any>) => {
+        itemCreateArgs = args;
+        return { id: 91n, ...args.data };
+      },
+    },
+    product: {
+      findMany: async () => [{ id: 12n, isActive: true }],
+    },
+  };
+
+  const result = await transactionalService(transaction).addItem(31n, 7n, {
+    productId: "12",
+    quantity: 5,
+  } as CreateRequisitionItemDto);
+
+  assert.deepEqual(itemCreateArgs?.data, {
+    purchaseRequisitionId: 31n,
+    productId: 12n,
+    quantity: 5,
+  });
+  assert.equal(resultLookup?.where.id, 31n);
+  assert.ok(resultLookup?.include.items);
+  assert.equal((result as { items: unknown[] }).items.length, 1);
+});
+
+test("addItem rejects additions to non-draft requisitions", async () => {
+  let countCalled = false;
+  const transaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "submitted" }),
+    },
+    purchaseRequisitionItem: {
+      count: async () => {
+        countCalled = true;
+        return 0;
+      },
+    },
+  };
+
+  await assert.rejects(
+    transactionalService(transaction).addItem(31n, 7n, {
+      productId: "12",
+      quantity: 1,
+    } as CreateRequisitionItemDto),
+    ConflictException,
+  );
+  assert.equal(countCalled, false);
+});
+
+test("addItem rejects an inactive product and a duplicate product line", async () => {
+  let createCalled = false;
+  const inactiveProductTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+    },
+    purchaseRequisitionItem: {
+      count: async () => 0,
+      findFirst: async () => null,
+      create: async () => {
+        createCalled = true;
+        return {};
+      },
+    },
+    product: { findMany: async () => [{ id: 12n, isActive: false }] },
+  };
+
+  await assert.rejects(
+    transactionalService(inactiveProductTransaction).addItem(31n, 7n, {
+      productId: "12",
+      quantity: 1,
+    } as CreateRequisitionItemDto),
+    NotFoundException,
+  );
+  assert.equal(createCalled, false);
+
+  const duplicateTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+    },
+    purchaseRequisitionItem: {
+      count: async () => 1,
+      findFirst: async () => ({ id: 91n }),
+      create: async () => {
+        createCalled = true;
+        return {};
+      },
+    },
+    product: { findMany: async () => [{ id: 12n, isActive: true }] },
+  };
+
+  await assert.rejects(
+    transactionalService(duplicateTransaction).addItem(31n, 7n, {
+      productId: "12",
+      quantity: 1,
+    } as CreateRequisitionItemDto),
+    ConflictException,
+  );
+  assert.equal(createCalled, false);
+});
+
+test("addItem rejects invalid item data even when DTO validation is bypassed", async () => {
+  let transactionCalls = 0;
+  const service = new RequisitionsService(
+    prismaStub({
+      $transaction: async () => {
+        transactionCalls += 1;
+        return {};
+      },
+    }),
+  );
+
+  await assert.rejects(
+    service.addItem(31n, 7n, {
+      productId: "0",
+      quantity: 1,
+    } as CreateRequisitionItemDto),
+    BadRequestException,
+  );
+  await assert.rejects(
+    service.addItem(31n, 7n, {
+      productId: "12",
+      quantity: 0,
+    } as CreateRequisitionItemDto),
+    BadRequestException,
+  );
+  assert.equal(transactionCalls, 0);
+});
+
+test("addItem enforces the 100-line maximum", async () => {
+  let productLookupCalled = false;
+  const transaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+    },
+    purchaseRequisitionItem: {
+      count: async () => 100,
+    },
+    product: {
+      findMany: async () => {
+        productLookupCalled = true;
+        return [{ id: 12n, isActive: true }];
+      },
+    },
+  };
+
+  await assert.rejects(
+    transactionalService(transaction).addItem(31n, 7n, {
+      productId: "12",
+      quantity: 1,
+    } as CreateRequisitionItemDto),
+    BadRequestException,
+  );
+  assert.equal(productLookupCalled, false);
+});
+
+test("removeItem deletes only a line belonging to an owned draft", async () => {
+  let deleteArgs: Record<string, any> | undefined;
+  const transaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+      findUniqueOrThrow: async () => ({ id: 31n, status: "draft", items: [] }),
+    },
+    purchaseRequisitionItem: {
+      findFirst: async (args: Record<string, any>) => {
+        assert.deepEqual(args.where, {
+          id: 91n,
+          purchaseRequisitionId: 31n,
+        });
+        return { id: 91n };
+      },
+      delete: async (args: Record<string, any>) => {
+        deleteArgs = args;
+        return { id: 91n };
+      },
+    },
+  };
+
+  const result = await transactionalService(transaction).removeItem(
+    31n,
+    91n,
+    7n,
+  );
+
+  assert.deepEqual(deleteArgs?.where, { id: 91n });
+  assert.equal((result as { status: string }).status, "draft");
+});
+
+test("removeItem rejects missing lines and non-draft requisitions", async () => {
+  const missingLineTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+    },
+    purchaseRequisitionItem: {
+      findFirst: async () => null,
+      delete: async () => {
+        throw new Error("delete must not be called");
+      },
+    },
+  };
+  await assert.rejects(
+    transactionalService(missingLineTransaction).removeItem(31n, 91n, 7n),
+    NotFoundException,
+  );
+
+  let itemLookupCalled = false;
+  const submittedTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "submitted" }),
+    },
+    purchaseRequisitionItem: {
+      findFirst: async () => {
+        itemLookupCalled = true;
+        return null;
+      },
+    },
+  };
+  await assert.rejects(
+    transactionalService(submittedTransaction).removeItem(31n, 91n, 7n),
+    ConflictException,
+  );
+  assert.equal(itemLookupCalled, false);
+});
+
+test("submit requires an owned non-empty draft and transitions it to submitted", async () => {
+  let updateArgs: Record<string, any> | undefined;
+  const lockedProductIds: bigint[] = [];
+  const transaction = {
+    $queryRaw: async (query: TemplateStringsArray, id: bigint) => {
+      const sql = query.join("?").replace(/\s+/g, " ").trim();
+      if (sql.includes("FROM products")) lockedProductIds.push(id);
+      return [];
+    },
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+      updateMany: async (args: Record<string, any>) => {
+        updateArgs = args;
+        return { count: 1 };
+      },
+      findUniqueOrThrow: async () => ({
+        id: 31n,
+        status: "submitted",
+        items: [],
+      }),
+    },
+    purchaseRequisitionItem: {
+      findMany: async () => [{ productId: 18n }, { productId: 12n }],
+    },
+    product: {
+      findMany: async () => [
+        { id: 12n, isActive: true },
+        { id: 18n, isActive: true },
+      ],
+    },
+  };
+
+  const result = await transactionalService(transaction).submit(31n, 7n);
+
+  assert.deepEqual(lockedProductIds, [12n, 18n]);
+  assert.deepEqual(updateArgs?.where, {
+    id: 31n,
+    requesterId: 7n,
+    status: "draft",
+  });
+  assert.deepEqual(updateArgs?.data, { status: "submitted" });
+  assert.equal((result as { status: string }).status, "submitted");
+});
+
+test("submit rejects empty drafts and drafts whose products are no longer active", async () => {
+  let updateCalled = false;
+  const emptyTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+      updateMany: async () => {
+        updateCalled = true;
+        return { count: 1 };
+      },
+    },
+    purchaseRequisitionItem: { findMany: async () => [] },
+  };
+  await assert.rejects(
+    transactionalService(emptyTransaction).submit(31n, 7n),
+    BadRequestException,
+  );
+  assert.equal(updateCalled, false);
+
+  const inactiveProductTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+      updateMany: async () => {
+        updateCalled = true;
+        return { count: 1 };
+      },
+    },
+    purchaseRequisitionItem: {
+      findMany: async () => [{ productId: 12n }],
+    },
+    product: { findMany: async () => [{ id: 12n, isActive: false }] },
+  };
+  await assert.rejects(
+    transactionalService(inactiveProductTransaction).submit(31n, 7n),
+    NotFoundException,
+  );
+  assert.equal(updateCalled, false);
+});
+
+test("submit rejects requisitions that are already submitted or otherwise not drafts", async () => {
+  let itemLookupCalled = false;
+  const transaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "submitted" }),
+    },
+    purchaseRequisitionItem: {
+      findMany: async () => {
+        itemLookupCalled = true;
+        return [{ productId: 12n }];
+      },
+    },
+  };
+
+  await assert.rejects(
+    transactionalService(transaction).submit(31n, 7n),
+    ConflictException,
+  );
+  assert.equal(itemLookupCalled, false);
+});
+
+test("cancel changes an owned draft or submitted requisition to cancelled", async () => {
+  for (const status of ["draft", "submitted"]) {
+    let updateArgs: Record<string, any> | undefined;
+    const transaction = {
+      $queryRaw: async () => [],
+      purchaseRequisition: {
+        findFirst: async () => ({ id: 31n, status }),
+        updateMany: async (args: Record<string, any>) => {
+          updateArgs = args;
+          return { count: 1 };
+        },
+        findUniqueOrThrow: async () => ({ id: 31n, status: "cancelled" }),
+      },
+    };
+
+    const result = await transactionalService(transaction).cancel(31n, 7n);
+
+    assert.deepEqual(updateArgs?.where, {
+      id: 31n,
+      requesterId: 7n,
+      status: { in: ["draft", "submitted"] },
+    });
+    assert.deepEqual(updateArgs?.data, { status: "cancelled" });
+    assert.equal((result as { status: string }).status, "cancelled");
+  }
+});
+
+test("cancel rejects approved, rejected, and already-cancelled requisitions", async () => {
+  for (const status of ["approved", "rejected", "cancelled"]) {
+    let updateCalled = false;
+    const transaction = {
+      $queryRaw: async () => [],
+      purchaseRequisition: {
+        findFirst: async () => ({ id: 31n, status }),
+        updateMany: async () => {
+          updateCalled = true;
+          return { count: 1 };
+        },
+      },
+    };
+
+    await assert.rejects(
+      transactionalService(transaction).cancel(31n, 7n),
+      ConflictException,
+    );
+    assert.equal(updateCalled, false);
+  }
+});
+
+test("draft operations return not found for requisitions outside the requester's ownership", async () => {
+  let itemCountCalled = false;
+  const transaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: { findFirst: async () => null },
+    purchaseRequisitionItem: {
+      count: async () => {
+        itemCountCalled = true;
+        return 0;
+      },
+    },
+  };
+
+  await assert.rejects(
+    transactionalService(transaction).addItem(31n, 99n, {
+      productId: "12",
+      quantity: 1,
+    } as CreateRequisitionItemDto),
+    NotFoundException,
+  );
+  assert.equal(itemCountCalled, false);
 });

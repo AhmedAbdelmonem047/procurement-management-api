@@ -1,15 +1,19 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { CreateRequisitionDto } from "./dto/create-requisition.dto.js";
+import { CreateRequisitionItemDto } from "./dto/create-requisition-item.dto.js";
 
 const POSTGRES_BIGINT_MAX = 9_223_372_036_854_775_807n;
 const POSTGRES_INTEGER_MAX = 2_147_483_647;
 const MAX_REQUISITION_ITEMS = 100;
+const EDITABLE_STATUS = "draft";
+const CANCELLABLE_STATUSES = ["draft", "submitted"];
 
 const requisitionInclude = {
   requester: {
@@ -31,66 +35,46 @@ const requisitionInclude = {
   },
 } satisfies Prisma.PurchaseRequisitionInclude;
 
+type RequisitionTransaction = Prisma.TransactionClient;
+type RequisitionLineInput = { productId: bigint; quantity: number };
+
 @Injectable()
 export class RequisitionsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Creates the requisition header and all its lines atomically.
+   * Creates an empty draft owned by the authenticated requester.
    * The requester ID must come from the authenticated principal, not the body.
    */
-  async create(requesterId: bigint, dto: CreateRequisitionDto) {
-    this.validateCreateInput(requesterId, dto);
-
-    const items = dto.items.map((item) => ({
-      productId: BigInt(item.productId),
-      quantity: item.quantity,
-    }));
-    const productIds = items.map((item) => item.productId);
-    const uniqueProductIds = [...new Set(productIds)];
+  async createDraft(requesterId: bigint) {
+    this.validatePositiveBigInt(requesterId, "Requester ID");
 
     return this.prisma.$transaction(async (transaction) => {
-      // Serialize with account deactivation/update operations before creating
-      // a requisition against the requester.
-      await transaction.$queryRaw`
-        SELECT id FROM users WHERE id = ${requesterId} FOR UPDATE
-      `;
-      const requester = await transaction.user.findUnique({
-        where: { id: requesterId },
-        select: { id: true, isActive: true },
-      });
-      if (!requester || !requester.isActive) {
-        throw new NotFoundException("Active requester not found");
-      }
+      await this.lockAndVerifyActiveRequester(transaction, requesterId);
 
-      // Lock products in a stable order so concurrent archive/requisition
-      // operations cannot race and so multi-product requests avoid lock-order
-      // deadlocks.
-      for (const productId of [...uniqueProductIds].sort((a, b) =>
-        a < b ? -1 : a > b ? 1 : 0,
-      )) {
-        await transaction.$queryRaw`
-          SELECT id FROM products WHERE id = ${productId} FOR UPDATE
-        `;
-      }
-
-      const products = await transaction.product.findMany({
-        where: { id: { in: uniqueProductIds } },
-        select: { id: true, isActive: true },
+      return transaction.purchaseRequisition.create({
+        data: { requesterId },
+        include: requisitionInclude,
       });
-      if (
-        products.length !== uniqueProductIds.length ||
-        products.some((product) => !product.isActive)
-      ) {
-        throw new NotFoundException(
-          "One or more requested products are missing or inactive",
-        );
-      }
+    });
+  }
+
+  /**
+   * Creates a requisition header and all its initial lines atomically.
+   * Kept as the one-call creation operation introduced in D29-T1; the database
+   * supplies the initial "draft" status.
+   */
+  async create(requesterId: bigint, dto: CreateRequisitionDto) {
+    const items = this.validateCreateInput(requesterId, dto);
+    const uniqueProductIds = [...new Set(items.map((item) => item.productId))];
+
+    return this.prisma.$transaction(async (transaction) => {
+      await this.lockAndVerifyActiveRequester(transaction, requesterId);
+      await this.lockAndVerifyActiveProducts(transaction, uniqueProductIds);
 
       return transaction.purchaseRequisition.create({
         data: {
           requesterId,
-          // The database supplies the initial "draft" status.
           items: {
             create: items.map((item) => ({
               productId: item.productId,
@@ -103,11 +87,201 @@ export class RequisitionsService {
     });
   }
 
+  /** Adds one unique product line to a requisition that is still a draft. */
+  async addItem(
+    requisitionId: bigint,
+    requesterId: bigint,
+    dto: CreateRequisitionItemDto,
+  ) {
+    this.validatePositiveBigInt(requisitionId, "Requisition ID");
+    this.validatePositiveBigInt(requesterId, "Requester ID");
+    const item = this.validateItemInput(dto);
+
+    return this.prisma.$transaction(async (transaction) => {
+      const requisition = await this.lockOwnedRequisition(
+        transaction,
+        requisitionId,
+        requesterId,
+      );
+      this.assertDraft(requisition.status);
+
+      const itemCount = await transaction.purchaseRequisitionItem.count({
+        where: { purchaseRequisitionId: requisitionId },
+      });
+      if (itemCount >= MAX_REQUISITION_ITEMS) {
+        throw new BadRequestException(
+          `A requisition cannot contain more than ${MAX_REQUISITION_ITEMS} items`,
+        );
+      }
+
+      await this.lockAndVerifyActiveProducts(transaction, [item.productId]);
+
+      const existingItem = await transaction.purchaseRequisitionItem.findFirst({
+        where: {
+          purchaseRequisitionId: requisitionId,
+          productId: item.productId,
+        },
+        select: { id: true },
+      });
+      if (existingItem) {
+        throw new ConflictException(
+          "This product already exists in the requisition",
+        );
+      }
+
+      await transaction.purchaseRequisitionItem.create({
+        data: {
+          purchaseRequisitionId: requisitionId,
+          productId: item.productId,
+          quantity: item.quantity,
+        },
+      });
+
+      return transaction.purchaseRequisition.findUniqueOrThrow({
+        where: { id: requisitionId },
+        include: requisitionInclude,
+      });
+    });
+  }
+
+  /** Removes one line from an owned draft. A draft may temporarily be empty. */
+  async removeItem(requisitionId: bigint, itemId: bigint, requesterId: bigint) {
+    this.validatePositiveBigInt(requisitionId, "Requisition ID");
+    this.validatePositiveBigInt(itemId, "Requisition item ID");
+    this.validatePositiveBigInt(requesterId, "Requester ID");
+
+    return this.prisma.$transaction(async (transaction) => {
+      const requisition = await this.lockOwnedRequisition(
+        transaction,
+        requisitionId,
+        requesterId,
+      );
+      this.assertDraft(requisition.status);
+
+      const item = await transaction.purchaseRequisitionItem.findFirst({
+        where: {
+          id: itemId,
+          purchaseRequisitionId: requisitionId,
+        },
+        select: { id: true },
+      });
+      if (!item) {
+        throw new NotFoundException("Requisition item not found");
+      }
+
+      await transaction.purchaseRequisitionItem.delete({
+        where: { id: itemId },
+      });
+
+      return transaction.purchaseRequisition.findUniqueOrThrow({
+        where: { id: requisitionId },
+        include: requisitionInclude,
+      });
+    });
+  }
+
+  /**
+   * Submits an owned draft. Empty drafts cannot be submitted, and every line's
+   * product must still exist and be active when the status transition commits.
+   */
+  async submit(requisitionId: bigint, requesterId: bigint) {
+    this.validatePositiveBigInt(requisitionId, "Requisition ID");
+    this.validatePositiveBigInt(requesterId, "Requester ID");
+
+    return this.prisma.$transaction(async (transaction) => {
+      const requisition = await this.lockOwnedRequisition(
+        transaction,
+        requisitionId,
+        requesterId,
+      );
+      this.assertDraft(requisition.status);
+
+      const items = await transaction.purchaseRequisitionItem.findMany({
+        where: { purchaseRequisitionId: requisitionId },
+        select: { productId: true },
+        orderBy: { productId: "asc" },
+      });
+      if (items.length === 0) {
+        throw new BadRequestException(
+          "A requisition must contain at least one item before submission",
+        );
+      }
+
+      const productIds = items.map((item) => item.productId);
+      await this.lockAndVerifyActiveProducts(transaction, productIds);
+
+      const update = await transaction.purchaseRequisition.updateMany({
+        where: {
+          id: requisitionId,
+          requesterId,
+          status: EDITABLE_STATUS,
+        },
+        data: { status: "submitted" },
+      });
+      if (update.count !== 1) {
+        throw new ConflictException(
+          "The requisition changed before it could be submitted",
+        );
+      }
+
+      return transaction.purchaseRequisition.findUniqueOrThrow({
+        where: { id: requisitionId },
+        include: requisitionInclude,
+      });
+    });
+  }
+
+  /**
+   * The requester may cancel a draft or a submitted requisition. Approved,
+   * rejected, and already-cancelled requisitions are no longer cancellable.
+   */
+  async cancel(requisitionId: bigint, requesterId: bigint) {
+    this.validatePositiveBigInt(requisitionId, "Requisition ID");
+    this.validatePositiveBigInt(requesterId, "Requester ID");
+
+    return this.prisma.$transaction(async (transaction) => {
+      const requisition = await this.lockOwnedRequisition(
+        transaction,
+        requisitionId,
+        requesterId,
+      );
+      if (!CANCELLABLE_STATUSES.includes(requisition.status)) {
+        throw new ConflictException(
+          `A requisition with status '${requisition.status}' cannot be cancelled`,
+        );
+      }
+
+      const update = await transaction.purchaseRequisition.updateMany({
+        where: {
+          id: requisitionId,
+          requesterId,
+          status: { in: CANCELLABLE_STATUSES },
+        },
+        data: { status: "cancelled" },
+      });
+      if (update.count !== 1) {
+        throw new ConflictException(
+          "The requisition changed before it could be cancelled",
+        );
+      }
+
+      return transaction.purchaseRequisition.findUniqueOrThrow({
+        where: { id: requisitionId },
+        include: requisitionInclude,
+      });
+    });
+  }
+
   /**
    * Loads a requisition and its lines. Supplying requesterId enforces owner
    * scoping for callers with only the requisitions.read.own permission.
    */
   async findOne(id: bigint, requesterId?: bigint) {
+    this.validatePositiveBigInt(id, "Requisition ID");
+    if (requesterId !== undefined) {
+      this.validatePositiveBigInt(requesterId, "Requester ID");
+    }
+
     const requisition = await this.prisma.purchaseRequisition.findFirst({
       where: {
         id,
@@ -123,15 +297,91 @@ export class RequisitionsService {
     return requisition;
   }
 
+  private async lockAndVerifyActiveRequester(
+    transaction: RequisitionTransaction,
+    requesterId: bigint,
+  ): Promise<void> {
+    // Serialize with account deactivation/update operations before creating a
+    // requisition against the requester.
+    await transaction.$queryRaw`
+      SELECT id FROM users WHERE id = ${requesterId} FOR UPDATE
+    `;
+    const requester = await transaction.user.findUnique({
+      where: { id: requesterId },
+      select: { id: true, isActive: true },
+    });
+    if (!requester || !requester.isActive) {
+      throw new NotFoundException("Active requester not found");
+    }
+  }
+
+  private async lockOwnedRequisition(
+    transaction: RequisitionTransaction,
+    requisitionId: bigint,
+    requesterId: bigint,
+  ) {
+    // The parent-row lock serializes add/remove/submit/cancel operations for
+    // the same requisition and prevents edits racing a state transition.
+    await transaction.$queryRaw`
+      SELECT id
+      FROM purchase_requisitions
+      WHERE id = ${requisitionId} AND requester_id = ${requesterId}
+      FOR UPDATE
+    `;
+
+    const requisition = await transaction.purchaseRequisition.findFirst({
+      where: { id: requisitionId, requesterId },
+      select: { id: true, status: true },
+    });
+    if (!requisition) {
+      throw new NotFoundException("Purchase requisition not found");
+    }
+
+    return requisition;
+  }
+
+  private assertDraft(status: string): void {
+    if (status !== EDITABLE_STATUS) {
+      throw new ConflictException(
+        `Only draft requisitions can be edited or submitted (current status: '${status}')`,
+      );
+    }
+  }
+
+  private async lockAndVerifyActiveProducts(
+    transaction: RequisitionTransaction,
+    productIds: bigint[],
+  ): Promise<void> {
+    const uniqueProductIds = [...new Set(productIds)];
+    // Lock in a stable order so concurrent catalogue archive operations and
+    // multi-product requisitions do not acquire product locks inconsistently.
+    for (const productId of [...uniqueProductIds].sort((a, b) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    )) {
+      await transaction.$queryRaw`
+        SELECT id FROM products WHERE id = ${productId} FOR UPDATE
+      `;
+    }
+
+    const products = await transaction.product.findMany({
+      where: { id: { in: uniqueProductIds } },
+      select: { id: true, isActive: true },
+    });
+    if (
+      products.length !== uniqueProductIds.length ||
+      products.some((product) => !product.isActive)
+    ) {
+      throw new NotFoundException(
+        "One or more requested products are missing or inactive",
+      );
+    }
+  }
+
   private validateCreateInput(
     requesterId: bigint,
     dto: CreateRequisitionDto,
-  ): void {
-    if (requesterId <= 0n || requesterId > POSTGRES_BIGINT_MAX) {
-      throw new BadRequestException(
-        "Requester ID is outside the supported range",
-      );
-    }
+  ): RequisitionLineInput[] {
+    this.validatePositiveBigInt(requesterId, "Requester ID");
 
     if (
       !Array.isArray(dto.items) ||
@@ -143,36 +393,54 @@ export class RequisitionsService {
       );
     }
 
-    const seenProductIds = new Set<string>();
-    for (const item of dto.items) {
-      if (
-        !item ||
-        typeof item !== "object" ||
-        typeof item.productId !== "string" ||
-        !/^[1-9]\d{0,18}$/.test(item.productId) ||
-        BigInt(item.productId) > POSTGRES_BIGINT_MAX
-      ) {
-        throw new BadRequestException(
-          "Each product ID must be a positive 64-bit integer",
-        );
-      }
+    const items = dto.items.map((item) => this.validateItemInput(item));
+    const productIds = new Set(items.map((item) => item.productId));
+    if (productIds.size !== items.length) {
+      throw new BadRequestException(
+        "Each product may appear only once in a requisition",
+      );
+    }
 
-      if (seenProductIds.has(item.productId)) {
-        throw new BadRequestException(
-          "Each product may appear only once in a requisition",
-        );
-      }
-      seenProductIds.add(item.productId);
+    return items;
+  }
 
-      if (
-        !Number.isInteger(item.quantity) ||
-        item.quantity < 1 ||
-        item.quantity > POSTGRES_INTEGER_MAX
-      ) {
-        throw new BadRequestException(
-          "Each requested quantity must be a positive 32-bit integer",
-        );
-      }
+  private validateItemInput(
+    dto: CreateRequisitionItemDto,
+  ): RequisitionLineInput {
+    if (
+      !dto ||
+      typeof dto !== "object" ||
+      typeof dto.productId !== "string" ||
+      !/^[1-9]\d{0,18}$/.test(dto.productId)
+    ) {
+      throw new BadRequestException(
+        "Product ID must be a positive 64-bit integer represented as a string",
+      );
+    }
+
+    const productId = BigInt(dto.productId);
+    this.validatePositiveBigInt(productId, "Product ID");
+
+    if (
+      !Number.isInteger(dto.quantity) ||
+      dto.quantity < 1 ||
+      dto.quantity > POSTGRES_INTEGER_MAX
+    ) {
+      throw new BadRequestException(
+        "Requested quantity must be a positive 32-bit integer",
+      );
+    }
+
+    return { productId, quantity: dto.quantity };
+  }
+
+  private validatePositiveBigInt(value: bigint, label: string): void {
+    if (
+      typeof value !== "bigint" ||
+      value <= 0n ||
+      value > POSTGRES_BIGINT_MAX
+    ) {
+      throw new BadRequestException(`${label} is outside the supported range`);
     }
   }
 }
