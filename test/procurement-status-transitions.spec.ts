@@ -11,31 +11,141 @@ import {
   REQUISITION_STATUS_TRANSITIONS,
 } from "../src/modules/procurement/status-transitions.js";
 
-test("requisition transition matrix permits only documented lifecycle edges", () => {
-  for (const [currentStatus, nextStatuses] of Object.entries(
-    REQUISITION_STATUS_TRANSITIONS,
+type TransitionMatrix = Readonly<Record<string, readonly string[]>>;
+type TransitionAssertion = (currentStatus: string, nextStatus: string) => void;
+
+function getKnownStatusPairs(transitions: TransitionMatrix) {
+  const statuses = Object.keys(transitions);
+  return statuses.flatMap((currentStatus) =>
+    statuses.map((nextStatus) => ({ currentStatus, nextStatus })),
+  );
+}
+
+function assertEveryAllowedPair(
+  transitions: TransitionMatrix,
+  assertTransition: TransitionAssertion,
+): number {
+  let allowed = 0;
+
+  for (const { currentStatus, nextStatus } of getKnownStatusPairs(
+    transitions,
   )) {
-    for (const nextStatus of nextStatuses) {
-      assert.equal(
-        isAllowedStatusTransition(
-          REQUISITION_STATUS_TRANSITIONS,
-          currentStatus,
-          nextStatus,
-        ),
-        true,
-        `${currentStatus} -> ${nextStatus} should be allowed`,
-      );
-    }
+    if (!transitions[currentStatus].includes(nextStatus)) continue;
+
+    allowed += 1;
+    assert.equal(
+      isAllowedStatusTransition(transitions, currentStatus, nextStatus),
+      true,
+      `${currentStatus} -> ${nextStatus} should be allowed`,
+    );
+    assert.doesNotThrow(
+      () => assertTransition(currentStatus, nextStatus),
+      `${currentStatus} -> ${nextStatus} should not throw`,
+    );
   }
 
-  for (const [currentStatus, nextStatus] of [
-    ["draft", "approved"],
-    ["draft", "rejected"],
-    ["submitted", "draft"],
-    ["approved", "cancelled"],
-    ["rejected", "submitted"],
-    ["cancelled", "draft"],
-  ] as const) {
+  return allowed;
+}
+
+function assertEveryRejectedPair(
+  entityName: string,
+  transitions: TransitionMatrix,
+  assertTransition: TransitionAssertion,
+): number {
+  let rejected = 0;
+
+  for (const { currentStatus, nextStatus } of getKnownStatusPairs(
+    transitions,
+  )) {
+    if (transitions[currentStatus].includes(nextStatus)) continue;
+
+    rejected += 1;
+    assert.equal(
+      isAllowedStatusTransition(transitions, currentStatus, nextStatus),
+      false,
+      `${currentStatus} -> ${nextStatus} must be rejected`,
+    );
+    assert.throws(
+      () => assertTransition(currentStatus, nextStatus),
+      (error: unknown) => {
+        assert.ok(error instanceof ConflictException);
+        assert.equal(error.getStatus(), 409);
+        assert.equal(
+          error.message,
+          `Invalid ${entityName} status transition: '${currentStatus}' -> '${nextStatus}'`,
+        );
+        return true;
+      },
+      `${currentStatus} -> ${nextStatus} should throw HTTP 409 Conflict`,
+    );
+  }
+
+  return rejected;
+}
+
+test("requisition transition helper accepts every documented valid edge", () => {
+  const allowed = assertEveryAllowedPair(
+    REQUISITION_STATUS_TRANSITIONS,
+    assertAllowedRequisitionStatusTransition,
+  );
+
+  assert.equal(
+    allowed,
+    5,
+    "The requisition workflow should expose five valid edges",
+  );
+});
+
+test("requisition transition helper rejects every other known status pair", () => {
+  const rejected = assertEveryRejectedPair(
+    "purchase requisition",
+    REQUISITION_STATUS_TRANSITIONS,
+    assertAllowedRequisitionStatusTransition,
+  );
+
+  assert.equal(
+    rejected,
+    20,
+    "Every other requisition status pair must be rejected",
+  );
+});
+
+test("purchase-order transition helper accepts every documented valid edge", () => {
+  const allowed = assertEveryAllowedPair(
+    PURCHASE_ORDER_STATUS_TRANSITIONS,
+    assertAllowedPurchaseOrderStatusTransition,
+  );
+
+  assert.equal(
+    allowed,
+    10,
+    "The purchase-order workflow should expose ten valid edges",
+  );
+});
+
+test("purchase-order transition helper rejects every other known status pair", () => {
+  const rejected = assertEveryRejectedPair(
+    "purchase order",
+    PURCHASE_ORDER_STATUS_TRANSITIONS,
+    assertAllowedPurchaseOrderStatusTransition,
+  );
+
+  assert.equal(
+    rejected,
+    54,
+    "Every other purchase-order status pair must be rejected",
+  );
+});
+
+test("unknown statuses and same-state updates are rejected", () => {
+  const invalidPairs = [
+    ["unknown", "draft"],
+    ["draft", "unknown"],
+    ["unknown", "unknown"],
+    ["draft", "draft"],
+  ] as const;
+
+  for (const [currentStatus, nextStatus] of invalidPairs) {
     assert.equal(
       isAllowedStatusTransition(
         REQUISITION_STATUS_TRANSITIONS,
@@ -43,50 +153,7 @@ test("requisition transition matrix permits only documented lifecycle edges", ()
         nextStatus,
       ),
       false,
-      `${currentStatus} -> ${nextStatus} must be rejected`,
     );
-  }
-
-  assert.equal(
-    isAllowedStatusTransition(
-      REQUISITION_STATUS_TRANSITIONS,
-      "submitted",
-      "cancelled",
-    ),
-    true,
-    "The requester may cancel a submitted requisition before a decision",
-  );
-});
-
-test("purchase-order transition matrix permits only documented lifecycle edges", () => {
-  for (const [currentStatus, nextStatuses] of Object.entries(
-    PURCHASE_ORDER_STATUS_TRANSITIONS,
-  )) {
-    for (const nextStatus of nextStatuses) {
-      assert.equal(
-        isAllowedStatusTransition(
-          PURCHASE_ORDER_STATUS_TRANSITIONS,
-          currentStatus,
-          nextStatus,
-        ),
-        true,
-        `${currentStatus} -> ${nextStatus} should be allowed`,
-      );
-    }
-  }
-
-  for (const [currentStatus, nextStatus] of [
-    ["draft", "approved"],
-    ["draft", "issued"],
-    ["pending_approval", "issued"],
-    ["pending_approval", "received"],
-    ["approved", "received"],
-    ["issued", "cancelled"],
-    ["partially_received", "cancelled"],
-    ["received", "cancelled"],
-    ["rejected", "pending_approval"],
-    ["cancelled", "draft"],
-  ] as const) {
     assert.equal(
       isAllowedStatusTransition(
         PURCHASE_ORDER_STATUS_TRANSITIONS,
@@ -94,62 +161,17 @@ test("purchase-order transition matrix permits only documented lifecycle edges",
         nextStatus,
       ),
       false,
-      `${currentStatus} -> ${nextStatus} must be rejected`,
+    );
+    assert.throws(
+      () => assertAllowedRequisitionStatusTransition(currentStatus, nextStatus),
+      ConflictException,
+    );
+    assert.throws(
+      () =>
+        assertAllowedPurchaseOrderStatusTransition(currentStatus, nextStatus),
+      ConflictException,
     );
   }
-});
-
-test("requisition transition assertion rejects invalid direct state changes", () => {
-  assert.doesNotThrow(() =>
-    assertAllowedRequisitionStatusTransition("draft", "submitted"),
-  );
-  assert.doesNotThrow(() =>
-    assertAllowedRequisitionStatusTransition("submitted", "approved"),
-  );
-  assert.throws(
-    () => assertAllowedRequisitionStatusTransition("draft", "approved"),
-    ConflictException,
-  );
-  assert.throws(
-    () => assertAllowedRequisitionStatusTransition("approved", "cancelled"),
-    ConflictException,
-  );
-});
-
-test("purchase-order transition assertion rejects invalid direct state changes", () => {
-  assert.doesNotThrow(() =>
-    assertAllowedPurchaseOrderStatusTransition("draft", "pending_approval"),
-  );
-  assert.doesNotThrow(() =>
-    assertAllowedPurchaseOrderStatusTransition("issued", "partially_received"),
-  );
-  assert.throws(
-    () => assertAllowedPurchaseOrderStatusTransition("draft", "received"),
-    ConflictException,
-  );
-  assert.throws(
-    () => assertAllowedPurchaseOrderStatusTransition("issued", "cancelled"),
-    ConflictException,
-  );
-});
-
-test("unknown statuses and same-state updates are not transitions", () => {
-  assert.equal(
-    isAllowedStatusTransition(
-      REQUISITION_STATUS_TRANSITIONS,
-      "unknown",
-      "draft",
-    ),
-    false,
-  );
-  assert.equal(
-    isAllowedStatusTransition(
-      PURCHASE_ORDER_STATUS_TRANSITIONS,
-      "draft",
-      "draft",
-    ),
-    false,
-  );
 });
 
 test("PostgreSQL migration enforces the same transition edges and draft-only inserts", async () => {
@@ -172,16 +194,16 @@ test("PostgreSQL migration enforces the same transition edges and draft-only ins
   );
   assert.match(normalizedSql, /NEW\.status <> 'draft'/);
 
-  const assertSqlEdgesMatch = (
-    transitions: Readonly<Record<string, readonly string[]>>,
-  ) => {
+  const assertSqlEdgesMatch = (transitions: TransitionMatrix) => {
     for (const [currentStatus, nextStatuses] of Object.entries(transitions)) {
       if (nextStatuses.length === 0) continue;
+
       const nextStatusPredicate =
         nextStatuses.length === 1
           ? `NEW.status = '${nextStatuses[0]}'`
           : `NEW.status IN (${nextStatuses.map((status) => `'${status}'`).join(", ")})`;
       const expectedClause = `OLD.status = '${currentStatus}' AND ${nextStatusPredicate}`;
+
       assert.ok(
         normalizedSql.includes(expectedClause),
         `Migration is missing transition clause: ${expectedClause}`,
