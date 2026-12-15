@@ -32,7 +32,7 @@
     "test:supplier-catalog": "tsx --test test/supplier-catalog-services.spec.ts test/supplier-catalog-api.spec.ts",
     "pretest:supplier-catalog": "npm run prisma:generate",
     "prestart:debug": "npm run prisma:generate",
-    "test:procurement": "tsx --test test/procurement-requisitions.spec.ts test/procurement-purchase-orders.spec.ts",
+    "test:procurement": "tsx --test test/procurement-requisitions.spec.ts test/procurement-purchase-orders.spec.ts test/procurement-status-transitions.spec.ts",
     "pretest:procurement": "npm run prisma:generate"
   },
   "dependencies": {

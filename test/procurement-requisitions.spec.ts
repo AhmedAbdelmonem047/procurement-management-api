@@ -695,7 +695,7 @@ test("cancel changes an owned draft or submitted requisition to cancelled", asyn
     assert.deepEqual(updateArgs?.where, {
       id: 31n,
       requesterId: 7n,
-      status: { in: ["draft", "submitted"] },
+      status,
     });
     assert.deepEqual(updateArgs?.data, { status: "cancelled" });
     assert.equal((result as { status: string }).status, "cancelled");

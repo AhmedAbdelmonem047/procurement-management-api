@@ -8,12 +8,12 @@ import { PrismaService } from "../../prisma/prisma.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { CreateRequisitionDto } from "./dto/create-requisition.dto.js";
 import { CreateRequisitionItemDto } from "./dto/create-requisition-item.dto.js";
+import { assertAllowedRequisitionStatusTransition } from "./status-transitions.js";
 
 const POSTGRES_BIGINT_MAX = 9_223_372_036_854_775_807n;
 const POSTGRES_INTEGER_MAX = 2_147_483_647;
 const MAX_REQUISITION_ITEMS = 100;
 const EDITABLE_STATUS = "draft";
-const CANCELLABLE_STATUSES = ["draft", "submitted"];
 
 const requisitionInclude = {
   requester: {
@@ -195,6 +195,7 @@ export class RequisitionsService {
         requesterId,
       );
       this.assertDraft(requisition.status);
+      assertAllowedRequisitionStatusTransition(requisition.status, "submitted");
 
       const items = await transaction.purchaseRequisitionItem.findMany({
         where: { purchaseRequisitionId: requisitionId },
@@ -214,7 +215,7 @@ export class RequisitionsService {
         where: {
           id: requisitionId,
           requesterId,
-          status: EDITABLE_STATUS,
+          status: requisition.status,
         },
         data: { status: "submitted" },
       });
@@ -245,17 +246,13 @@ export class RequisitionsService {
         requisitionId,
         requesterId,
       );
-      if (!CANCELLABLE_STATUSES.includes(requisition.status)) {
-        throw new ConflictException(
-          `A requisition with status '${requisition.status}' cannot be cancelled`,
-        );
-      }
+      assertAllowedRequisitionStatusTransition(requisition.status, "cancelled");
 
       const update = await transaction.purchaseRequisition.updateMany({
         where: {
           id: requisitionId,
           requesterId,
-          status: { in: CANCELLABLE_STATUSES },
+          status: requisition.status,
         },
         data: { status: "cancelled" },
       });

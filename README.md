@@ -160,6 +160,7 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - [Entity relationship diagram](docs/erd.md)
 - [Normalization decisions](docs/normalization-decisions.md)
 - [Prisma schema decisions](docs/prisma-schema-decisions.md)
+- [Procurement status transitions](docs/procurement-status-transitions.md)
 - [Database migrations and deterministic seed](docs/database-migrations.md)
 - [Query performance notes](docs/query-performance.md)
 - [SQL practice guide](database/sql-practice/README.md)
