@@ -1,4 +1,4 @@
--- D26-T5: verify the applied Prisma schema directly from PostgreSQL catalogs.
+-- Verify the applied Prisma schema directly from PostgreSQL catalogs.
 -- Read-only with respect to application objects/data. Temporary expected-value
 -- tables exist only for this psql session. Run against local procurement_db.
 --
@@ -178,7 +178,7 @@ BEGIN
       AND parent_cols.cols = e.parent_columns
   );
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'D26-T5 FAILED: missing or unvalidated foreign keys:%', E'\n' || missing;
+    RAISE EXCEPTION 'Prisma schema verification failed: missing or unvalidated foreign keys:%', E'\n' || missing;
   END IF;
 
   -- Primary keys are represented in pg_constraint (contype = 'p').
@@ -207,7 +207,7 @@ BEGIN
         AND actual_cols.cols = e.columns
     );
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'D26-T5 FAILED: missing or unvalidated primary keys:%', E'\n' || missing;
+    RAISE EXCEPTION 'Prisma schema verification failed: missing or unvalidated primary keys:%', E'\n' || missing;
   END IF;
 
   -- Verify every expected UNIQUE definition using pg_index. This includes
@@ -240,7 +240,7 @@ BEGIN
         AND actual_cols.cols = e.columns
     );
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'D26-T5 FAILED: missing or invalid unique indexes:%', E'\n' || missing;
+    RAISE EXCEPTION 'Prisma schema verification failed: missing or invalid unique indexes:%', E'\n' || missing;
   END IF;
 
   -- Named CHECK constraints must exist and be validated.
@@ -259,7 +259,7 @@ BEGIN
       AND c.conname = e.constraint_name
   );
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'D26-T5 FAILED: missing or NOT VALID CHECK constraints:%', E'\n' || missing;
+    RAISE EXCEPTION 'Prisma schema verification failed: missing or NOT VALID CHECK constraints:%', E'\n' || missing;
   END IF;
 
   -- The partial unique index is not a UNIQUE constraint, so verify it separately.
@@ -278,12 +278,12 @@ BEGIN
       AND pg_get_expr(i.indpred, i.indrelid) ILIKE '%is_primary%'
       AND pg_get_expr(i.indpred, i.indrelid) ILIKE '%is_active%'
   ) THEN
-    RAISE EXCEPTION 'D26-T5 FAILED: missing/invalid partial unique index uq_supplier_contacts_one_primary_per_supplier';
+    RAISE EXCEPTION 'Prisma schema verification failed: missing/invalid partial unique index uq_supplier_contacts_one_primary_per_supplier';
   END IF;
 END $$;
 
 -- Deterministic baseline seed. The counts are the expected outcome reported by
--- the D26 seed command. This is an assertion, not a write.
+-- the RBAC seed command. This is an assertion, not a write.
 DO $$
 DECLARE
   role_count integer;
@@ -295,7 +295,7 @@ BEGIN
   SELECT count(*) INTO grant_count FROM role_permissions;
 
   IF role_count <> 6 OR permission_count <> 19 OR grant_count <> 46 THEN
-    RAISE EXCEPTION 'D26-T5 FAILED: seed counts are roles %, permissions %, role-permission grants %; expected 6, 19, 46',
+    RAISE EXCEPTION 'Prisma schema verification failed: seed counts are roles %, permissions %, role-permission grants %; expected 6, 19, 46',
       role_count, permission_count, grant_count;
   END IF;
 END $$;

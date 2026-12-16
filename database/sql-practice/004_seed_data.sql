@@ -4,7 +4,7 @@
 
 BEGIN;
 
--- Suppliers do not have a UNIQUE constraint on name in the D17 schema.
+-- Suppliers do not have a UNIQUE constraint on name in the core-table schema.
 -- Use a stable name check so repeated local runs do not insert them again.
 INSERT INTO public.suppliers (
     name, contact_email, contact_phone, is_active, created_at, updated_at

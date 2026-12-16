@@ -54,35 +54,35 @@ INSERT INTO public.users (
 )
 VALUES
     (
-        'd21.office.requester@example.invalid',
+        'reporting-fixture.office.requester@example.invalid',
         'D21_SAMPLE_ONLY_NOT_A_REAL_PASSWORD_HASH',
         TRUE,
         TIMESTAMPTZ '2026-01-01 08:00:00+00',
         TIMESTAMPTZ '2026-01-01 08:00:00+00'
     ),
     (
-        'd21.it.requester@example.invalid',
+        'reporting-fixture.it.requester@example.invalid',
         'D21_SAMPLE_ONLY_NOT_A_REAL_PASSWORD_HASH',
         TRUE,
         TIMESTAMPTZ '2026-01-01 08:00:00+00',
         TIMESTAMPTZ '2026-01-01 08:00:00+00'
     ),
     (
-        'd21.network.requester@example.invalid',
+        'reporting-fixture.network.requester@example.invalid',
         'D21_SAMPLE_ONLY_NOT_A_REAL_PASSWORD_HASH',
         TRUE,
         TIMESTAMPTZ '2026-01-01 08:00:00+00',
         TIMESTAMPTZ '2026-01-01 08:00:00+00'
     ),
     (
-        'd21.safety.requester@example.invalid',
+        'reporting-fixture.safety.requester@example.invalid',
         'D21_SAMPLE_ONLY_NOT_A_REAL_PASSWORD_HASH',
         TRUE,
         TIMESTAMPTZ '2026-01-01 08:00:00+00',
         TIMESTAMPTZ '2026-01-01 08:00:00+00'
     ),
     (
-        'd21.approver@example.invalid',
+        'reporting-fixture.approver@example.invalid',
         'D21_SAMPLE_ONLY_NOT_A_REAL_PASSWORD_HASH',
         TRUE,
         TIMESTAMPTZ '2026-01-01 08:00:00+00',
@@ -101,19 +101,19 @@ WITH seed_requisitions (
 ) AS (
     VALUES
         (
-            'd21.office.requester@example.invalid',
+            'reporting-fixture.office.requester@example.invalid',
             TIMESTAMPTZ '2026-01-19 09:00:00+00'
         ),
         (
-            'd21.it.requester@example.invalid',
+            'reporting-fixture.it.requester@example.invalid',
             TIMESTAMPTZ '2026-01-27 09:00:00+00'
         ),
         (
-            'd21.network.requester@example.invalid',
+            'reporting-fixture.network.requester@example.invalid',
             TIMESTAMPTZ '2026-02-02 09:00:00+00'
         ),
         (
-            'd21.safety.requester@example.invalid',
+            'reporting-fixture.safety.requester@example.invalid',
             TIMESTAMPTZ '2026-02-17 09:00:00+00'
         )
 )
@@ -150,17 +150,17 @@ WITH seed_requisition_items (
     requested_quantity
 ) AS (
     VALUES
-        ('d21.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00', 'OFF-PAPER-A4-001', 10),
-        ('d21.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00', 'OFF-CHAIR-001', 2),
+        ('reporting-fixture.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00', 'OFF-PAPER-A4-001', 10),
+        ('reporting-fixture.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00', 'OFF-CHAIR-001', 2),
 
-        ('d21.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'IT-MONITOR-001', 8),
-        ('d21.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'IT-LAPTOP-001', 2),
+        ('reporting-fixture.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'IT-MONITOR-001', 8),
+        ('reporting-fixture.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'IT-LAPTOP-001', 2),
 
-        ('d21.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00', 'NET-SWITCH-001', 3),
-        ('d21.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00', 'NET-ROUTER-001', 2),
+        ('reporting-fixture.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00', 'NET-SWITCH-001', 3),
+        ('reporting-fixture.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00', 'NET-ROUTER-001', 2),
 
-        ('d21.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00', 'SAFE-HELMET-001', 20),
-        ('d21.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00', 'SAFE-GLOVES-001', 50)
+        ('reporting-fixture.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00', 'SAFE-HELMET-001', 20),
+        ('reporting-fixture.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00', 'SAFE-GLOVES-001', 50)
 )
 INSERT INTO public.purchase_requisition_items (
     purchase_requisition_id,
@@ -195,7 +195,7 @@ WITH seed_purchase_orders (
 ) AS (
     VALUES
         (
-            'd21.office.requester@example.invalid',
+            'reporting-fixture.office.requester@example.invalid',
             TIMESTAMPTZ '2026-01-19 09:00:00+00',
             'Atlas Office Supplies',
             'sales@atlas-office.example',
@@ -203,7 +203,7 @@ WITH seed_purchase_orders (
             TIMESTAMPTZ '2026-01-20 10:00:00+00'
         ),
         (
-            'd21.it.requester@example.invalid',
+            'reporting-fixture.it.requester@example.invalid',
             TIMESTAMPTZ '2026-01-27 09:00:00+00',
             'Cedar IT Distribution',
             'contact@cedar-it.example',
@@ -211,7 +211,7 @@ WITH seed_purchase_orders (
             TIMESTAMPTZ '2026-01-28 10:00:00+00'
         ),
         (
-            'd21.network.requester@example.invalid',
+            'reporting-fixture.network.requester@example.invalid',
             TIMESTAMPTZ '2026-02-02 09:00:00+00',
             'Delta Network Systems',
             'sales@delta-network.example',
@@ -219,7 +219,7 @@ WITH seed_purchase_orders (
             TIMESTAMPTZ '2026-02-03 10:00:00+00'
         ),
         (
-            'd21.safety.requester@example.invalid',
+            'reporting-fixture.safety.requester@example.invalid',
             TIMESTAMPTZ '2026-02-17 09:00:00+00',
             'Harbor Safety Products',
             'orders@harbor-safety.example',
@@ -227,7 +227,7 @@ WITH seed_purchase_orders (
             TIMESTAMPTZ '2026-02-18 10:00:00+00'
         ),
         (
-            'd21.it.requester@example.invalid',
+            'reporting-fixture.it.requester@example.invalid',
             TIMESTAMPTZ '2026-01-27 09:00:00+00',
             'Cedar IT Distribution',
             'contact@cedar-it.example',
@@ -280,19 +280,19 @@ WITH seed_order_items (
     ordered_quantity
 ) AS (
     VALUES
-        ('d21.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00', 'Atlas Office Supplies', 'sales@atlas-office.example', TIMESTAMPTZ '2026-01-20 10:00:00+00', 'OFF-PAPER-A4-001', 10),
-        ('d21.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00', 'Atlas Office Supplies', 'sales@atlas-office.example', TIMESTAMPTZ '2026-01-20 10:00:00+00', 'OFF-CHAIR-001', 2),
+        ('reporting-fixture.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00', 'Atlas Office Supplies', 'sales@atlas-office.example', TIMESTAMPTZ '2026-01-20 10:00:00+00', 'OFF-PAPER-A4-001', 10),
+        ('reporting-fixture.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00', 'Atlas Office Supplies', 'sales@atlas-office.example', TIMESTAMPTZ '2026-01-20 10:00:00+00', 'OFF-CHAIR-001', 2),
 
-        ('d21.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'Cedar IT Distribution', 'contact@cedar-it.example', TIMESTAMPTZ '2026-01-28 10:00:00+00', 'IT-MONITOR-001', 5),
+        ('reporting-fixture.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'Cedar IT Distribution', 'contact@cedar-it.example', TIMESTAMPTZ '2026-01-28 10:00:00+00', 'IT-MONITOR-001', 5),
 
-        ('d21.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00', 'Delta Network Systems', 'sales@delta-network.example', TIMESTAMPTZ '2026-02-03 10:00:00+00', 'NET-SWITCH-001', 3),
-        ('d21.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00', 'Delta Network Systems', 'sales@delta-network.example', TIMESTAMPTZ '2026-02-03 10:00:00+00', 'NET-ROUTER-001', 2),
+        ('reporting-fixture.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00', 'Delta Network Systems', 'sales@delta-network.example', TIMESTAMPTZ '2026-02-03 10:00:00+00', 'NET-SWITCH-001', 3),
+        ('reporting-fixture.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00', 'Delta Network Systems', 'sales@delta-network.example', TIMESTAMPTZ '2026-02-03 10:00:00+00', 'NET-ROUTER-001', 2),
 
-        ('d21.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00', 'Harbor Safety Products', 'orders@harbor-safety.example', TIMESTAMPTZ '2026-02-18 10:00:00+00', 'SAFE-HELMET-001', 20),
-        ('d21.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00', 'Harbor Safety Products', 'orders@harbor-safety.example', TIMESTAMPTZ '2026-02-18 10:00:00+00', 'SAFE-GLOVES-001', 50),
+        ('reporting-fixture.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00', 'Harbor Safety Products', 'orders@harbor-safety.example', TIMESTAMPTZ '2026-02-18 10:00:00+00', 'SAFE-HELMET-001', 20),
+        ('reporting-fixture.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00', 'Harbor Safety Products', 'orders@harbor-safety.example', TIMESTAMPTZ '2026-02-18 10:00:00+00', 'SAFE-GLOVES-001', 50),
 
-        ('d21.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'Cedar IT Distribution', 'contact@cedar-it.example', TIMESTAMPTZ '2026-03-05 10:00:00+00', 'IT-LAPTOP-001', 2),
-        ('d21.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'Cedar IT Distribution', 'contact@cedar-it.example', TIMESTAMPTZ '2026-03-05 10:00:00+00', 'IT-MONITOR-001', 3)
+        ('reporting-fixture.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'Cedar IT Distribution', 'contact@cedar-it.example', TIMESTAMPTZ '2026-03-05 10:00:00+00', 'IT-LAPTOP-001', 2),
+        ('reporting-fixture.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00', 'Cedar IT Distribution', 'contact@cedar-it.example', TIMESTAMPTZ '2026-03-05 10:00:00+00', 'IT-MONITOR-001', 3)
 )
 INSERT INTO public.purchase_order_items (
     purchase_order_id,
@@ -353,31 +353,31 @@ JOIN public.purchase_requisitions AS pr
 JOIN public.users AS requester
     ON requester.id = pr.requester_id
 JOIN public.users AS approver
-    ON approver.email = 'd21.approver@example.invalid'
+    ON approver.email = 'reporting-fixture.approver@example.invalid'
 WHERE
     (requester.email, s.contact_email, po.created_at) IN (
         (
-            'd21.office.requester@example.invalid',
+            'reporting-fixture.office.requester@example.invalid',
             'sales@atlas-office.example',
             TIMESTAMPTZ '2026-01-20 10:00:00+00'
         ),
         (
-            'd21.it.requester@example.invalid',
+            'reporting-fixture.it.requester@example.invalid',
             'contact@cedar-it.example',
             TIMESTAMPTZ '2026-01-28 10:00:00+00'
         ),
         (
-            'd21.network.requester@example.invalid',
+            'reporting-fixture.network.requester@example.invalid',
             'sales@delta-network.example',
             TIMESTAMPTZ '2026-02-03 10:00:00+00'
         ),
         (
-            'd21.safety.requester@example.invalid',
+            'reporting-fixture.safety.requester@example.invalid',
             'orders@harbor-safety.example',
             TIMESTAMPTZ '2026-02-18 10:00:00+00'
         ),
         (
-            'd21.it.requester@example.invalid',
+            'reporting-fixture.it.requester@example.invalid',
             'contact@cedar-it.example',
             TIMESTAMPTZ '2026-03-05 10:00:00+00'
         )
@@ -413,11 +413,11 @@ WITH fixture_counts AS (
             SELECT COUNT(*)
             FROM public.users
             WHERE email IN (
-                'd21.office.requester@example.invalid',
-                'd21.it.requester@example.invalid',
-                'd21.network.requester@example.invalid',
-                'd21.safety.requester@example.invalid',
-                'd21.approver@example.invalid'
+                'reporting-fixture.office.requester@example.invalid',
+                'reporting-fixture.it.requester@example.invalid',
+                'reporting-fixture.network.requester@example.invalid',
+                'reporting-fixture.safety.requester@example.invalid',
+                'reporting-fixture.approver@example.invalid'
             )
         ) AS users_count,
         (
@@ -425,10 +425,10 @@ WITH fixture_counts AS (
             FROM public.purchase_requisitions AS pr
             JOIN public.users AS u ON u.id = pr.requester_id
             WHERE (u.email, pr.created_at) IN (
-                ('d21.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00'),
-                ('d21.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00'),
-                ('d21.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00'),
-                ('d21.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00')
+                ('reporting-fixture.office.requester@example.invalid', TIMESTAMPTZ '2026-01-19 09:00:00+00'),
+                ('reporting-fixture.it.requester@example.invalid', TIMESTAMPTZ '2026-01-27 09:00:00+00'),
+                ('reporting-fixture.network.requester@example.invalid', TIMESTAMPTZ '2026-02-02 09:00:00+00'),
+                ('reporting-fixture.safety.requester@example.invalid', TIMESTAMPTZ '2026-02-17 09:00:00+00')
             )
         ) AS requisitions_count,
         (
@@ -437,7 +437,7 @@ WITH fixture_counts AS (
             JOIN public.purchase_requisitions AS pr ON pr.id = pri.purchase_requisition_id
             JOIN public.users AS u ON u.id = pr.requester_id
             JOIN public.products AS p ON p.id = pri.product_id
-            WHERE u.email LIKE 'd21.%requester@example.invalid'
+            WHERE u.email LIKE 'reporting-fixture.%requester@example.invalid'
               AND p.sku IN (
                   'OFF-PAPER-A4-001', 'OFF-CHAIR-001',
                   'IT-MONITOR-001', 'IT-LAPTOP-001',
@@ -475,7 +475,7 @@ WITH fixture_counts AS (
             FROM public.purchase_order_approvals AS poa
             JOIN public.purchase_orders AS po ON po.id = poa.purchase_order_id
             JOIN public.users AS approver ON approver.id = poa.approver_id
-            WHERE approver.email = 'd21.approver@example.invalid'
+            WHERE approver.email = 'reporting-fixture.approver@example.invalid'
               AND poa.status = 'approved'
               AND poa.decided_at = po.created_at + INTERVAL '30 minutes'
               AND po.created_at IN (
@@ -512,7 +512,7 @@ SELECT
 FROM fixture_counts;
 
 SELECT
-    'PASS: D21 workflow fixtures verified.' AS result,
+    'PASS: procurement reporting fixtures verified.' AS result,
     users_count,
     requisitions_count,
     requisition_items_count,

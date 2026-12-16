@@ -350,7 +350,7 @@ function accessToken(
   return jwt.issueAccessToken(userId, email).token;
 }
 
-describe("D27 authorization HTTP integration", () => {
+describe("Authentication and authorization HTTP integration", () => {
   before(async () => {
     const configService = {
       getOrThrow<T>(key: string): T {

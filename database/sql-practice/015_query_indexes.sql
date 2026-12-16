@@ -55,7 +55,7 @@ CREATE INDEX IF NOT EXISTS idx_supplier_products_product_id
 --   * The leading supplier_id also supports the supplier foreign-key lookup
 --     and supplier-led joins previously served by the single-column index.
 --
--- The D20 index on supplier_id alone is replaced, not duplicated. A B-tree
+-- The procurement index on supplier_id alone is replaced, not duplicated. A B-tree
 -- composite index can serve lookups on its leftmost supplier_id column, while
 -- additionally carrying the order required by the recent-history query.
 -- --------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 ## Schema authority
 
-From D26 onward, the **application schema source of truth** is the combination of:
+For the application database, the **application schema source of truth** is the combination of:
 
 - `prisma/schema.prisma` — model fields, scalar types, relations, primary keys, unique keys, and indexes.
 - `prisma/migrations/` — the committed, ordered PostgreSQL migration history. The initial `0_init` migration also contains the SQL-only PostgreSQL CHECK constraints, the partial unique index, and the additional receipt-item/product foreign key.
@@ -293,8 +293,8 @@ There are **22 Prisma models** across authentication/RBAC, supplier/catalogue, p
 - A user can request many requisitions; each requisition has one requester.
 - A requisition contains zero or more requisition items. A product can appear at most once per requisition through `(purchase_requisition_id, product_id)` uniqueness.
 - A requisition can result in multiple purchase orders, including orders to different suppliers. Each order references one requisition and one supplier.
-- A purchase order contains zero or more order items. Each line is constrained to the exact purchase-order header, requisition item, and supplier offer using composite foreign keys. The product ID is also referenced directly by `product_id`.
-- `Approval` maps to the historical physical table `purchase_order_approvals`. Each decision belongs to one purchase order and one approving user. An order and an approver may have multiple decision rows over time; the model does not impose a unique pair.
+- A purchase order contains zero or more order items. Each line is constrained to the exact purchase-order header, requisition item, and supplier offer using composite foreign keys. The product ID is also referenced directly by `product_id`. Order lines preserve the ordered quantity and supplier-offer unit-price snapshot; a database trigger rejects updates and deletes so historical line commitments cannot be rewritten.
+- `Approval` maps to the historical physical table `purchase_order_approvals`. Each decision belongs to one purchase order and one approving user. An order and an approver may have multiple decision rows over time; the model does not impose a unique pair. Approval/rejection writes the decision and order status atomically, and `decided_at` is database-generated. A database trigger rejects updates/deletes to decision rows so approval history remains append-only.
 
 ### Receiving and inventory
 

@@ -2,8 +2,8 @@
 
 ## Source of truth
 
-From D26 onward, `prisma/schema.prisma` plus the committed `prisma/migrations/`
-folder define the application database schema. Files in `database/sql-practice/`
+`prisma/schema.prisma` and the committed `prisma/migrations/` folder define
+the application database schema. Files in `database/sql-practice/`
 are preserved as learning/reference material. Do not run `setup.sql` or replay
 the SQL-practice scripts against the application database after the first Prisma
 migration has been applied.
@@ -26,29 +26,16 @@ Prerequisites: Node.js `22.22.3` or newer, npm, PostgreSQL client tools
 (`pg_dump` and `pg_restore`) on `PATH`, a disposable local PostgreSQL database
 named `procurement_db`, and a private `.env` containing `DATABASE_URL`.
 
-1. Confirm the SQL-practice work is committed. The project archive used for
-   D26 showed those SQL files in Git history, but also contained uncommitted
-   edits to several SQL files and related notes. Review and commit the edits
-   you intend to keep before continuing:
+1. Review the working tree and make sure the SQL-practice material and
+   database-design notes you intend to keep are committed before changing the
+   local database:
 
    ```powershell
    git status --short
-   git log --oneline -- database/sql-practice
-   git diff -- database/sql-practice docs/normalization-decisions.md docs/query-performance.md
+   git diff -- database/sql-practice docs
    ```
 
-   The inspected repository snapshot already had the SQL-practice files tracked
-   and committed in its history, but the current working tree also contained
-   edits to those scripts and notes. Review and commit the edits you intend to
-   keep before continuing:
-
-   ```powershell
-   git add database/sql-practice docs/normalization-decisions.md docs/query-performance.md
-   git diff --cached --stat
-   git diff --cached
-   git commit -m "docs(db): finalize SQL learning materials"
-   git push
-   ```
+   Stage and commit reviewed changes using your normal branch workflow.
 
 2. Create a custom-format backup. The script refuses any host other than
    localhost/127.0.0.1/::1 and any database name other than `procurement_db`:
@@ -120,7 +107,7 @@ named `procurement_db`, and a private `.env` containing `DATABASE_URL`.
   subsequent schema change.
 - Never run the reset script against shared, staging, or production databases.
 
-## D26-T5 verification
+## Initial schema verification
 
 `prisma/sql/verify-initial-schema.sql` is the repeatable, read-only catalog check
 for the initial migration. It validates FK column mappings, PK/unique keys, all

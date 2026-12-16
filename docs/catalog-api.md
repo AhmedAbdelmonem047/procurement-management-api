@@ -102,10 +102,10 @@ Validation messages may be an array. Known Prisma errors are translated to stabl
 
 In non-production environments, open `http://localhost:3000/docs` for Swagger UI or `http://localhost:3000/docs-json` for the OpenAPI document. Supplier creation (including nested primary contacts), contact creation/update, category and product creation/update, and supplier-specific offer creation/update include representative request examples. List and create operations include example responses. IDs are shown as strings to match the API's BigInt JSON serialization.
 
-Run the D28 service and HTTP tests with:
+Run the supplier and catalogue service and HTTP tests with:
 
 ```powershell
-npm run test:d28
+npm run test:supplier-catalog
 ```
 
-The service tests use mocked Prisma delegates to verify primary-contact replacement, active supplier/category rules, category archive protection, supplier-specific prices, DTO validation, and pagination. The HTTP tests start a Nest application with the real D28 controllers and authorization guards, then verify that missing credentials return `401`, missing permissions return `403`, and the `suppliers.read`, `suppliers.manage`, `catalog.read`, and `catalog.manage` policies behave independently. They also assert that the expected Swagger examples are present in the generated OpenAPI document.
+The service tests use mocked Prisma delegates to verify primary-contact replacement, active supplier/category rules, category archive protection, supplier-specific prices, DTO validation, and pagination. The HTTP tests start a Nest application with the real supplier and catalogue controllers and authorization guards, then verify that missing credentials return `401`, missing permissions return `403`, and the `suppliers.read`, `suppliers.manage`, `catalog.read`, and `catalog.manage` policies behave independently. They also assert that the expected Swagger examples are present in the generated OpenAPI document.

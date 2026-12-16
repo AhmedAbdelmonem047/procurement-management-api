@@ -109,8 +109,8 @@ The remaining numbered scripts are focused exercises and incremental source file
 | `010_purchase_order_approvals.sql`  | Store each purchase-order approval decision as a separate historical record.                                        |
 | `011_subqueries_ctes.sql`           | Practice subqueries and CTEs for suppliers with no orders and products above average price.                         |
 | `012_verify_subqueries_ctes.sql`    | Compare the alternative query approaches and verify their result sets.                                              |
-| `013_advanced_queries.sql`          | D21 joins, supplier spending, order history, rankings, and running totals.                                          |
-| `014_procurement_workflow_seed.sql` | Insert deterministic requester, requisition, purchase-order, order-item, and approval fixtures for the D21 reports. |
+| `013_advanced_queries.sql`          | Procurement reporting joins, supplier spending, order history, rankings, and running totals.                                          |
+| `014_procurement_workflow_seed.sql` | Insert deterministic requester, requisition, purchase-order, order-item, and approval fixtures for supplier purchase-order reports. |
 | `015_query_indexes.sql`             | Add only the indexes justified by the current query workload and foreign-key lookups.                               |
 | `016_receiving_inventory.sql`       | Create goods receipts, receipt items, inventory movements/balances, and idempotency records.                        |
 | `017_transactions.sql`              | Practice atomic approval decisions and goods-receipt/inventory writes with `BEGIN`, `COMMIT`, and `ROLLBACK`.       |
@@ -125,24 +125,23 @@ The remaining numbered scripts are focused exercises and incremental source file
   `supplier_products`.
 - Run `008` before `009`, because purchase orders reference requisitions and
   requisition items.
-- Run `009` before `010` and before the D20 queries that reference purchase
-  orders.
-- `011` contains the four D20-T4 practice queries. `012` verifies that the
+- Run `009` before `010` and before the later queries that reference purchase orders.
+- `011` contains the four subquery and CTE practice queries. `012` verifies that the
   two supplier-query approaches return the same suppliers and that the two
   product-price approaches return the same products.
 - Run `014_procurement_workflow_seed.sql` after `008`, `009`, and `010` have
   created the requisition, order, and approval tables and after the supplier
   offers exist. It creates only workflow fixtures; it does not duplicate the
   existing suppliers, products, or supplier-product offers.
-- Run `014` before `013` the first time you want meaningful D21 report output.
-  The D21 queries are read-only and can be run repeatedly after seeding.
+- Run `014` before `013` the first time you want meaningful supplier purchase-order reporting output.
+  The reporting queries are read-only and can be run repeatedly after seeding.
 - Run `016_receiving_inventory.sql` after `001`/`002`, `006`, `008`, and `009` have created its user, product, and purchase-order dependencies. It does not depend on the approval table or the reporting queries and seed data in `010`–`015`.
 - `016` allows multiple receipts per purchase order and uses composite foreign keys to ensure receipt items match both the receipt header and the exact purchase-order product line. Cross-row over-receipt checks and atomic ledger/balance updates remain application-transaction responsibilities.
 
 - Run `017_transactions.sql` after `014_procurement_workflow_seed.sql` and
-  `016_receiving_inventory.sql`. It uses the D21 requester, approver, Cedar
+  `016_receiving_inventory.sql`. It uses the reporting requester, approver, Cedar
   laptop offer, and seeded Cedar/Atlas purchase orders. The setup section adds
-  one dedicated D22 approval-practice requisition and purchase order; rerunning
+  one dedicated approval-practice requisition and purchase order; rerunning
   that setup resets only that practice order to `pending_approval`.
 - In `017`, the approval COMMIT block persists both the order status and its
   approval-history row. The approval ROLLBACK block simulates a later decision
@@ -152,7 +151,7 @@ The remaining numbered scripts are focused exercises and incremental source file
   performs the equivalent writes for an Atlas paper receipt and rolls them all
   back; its final queries verify that the receipt and idempotency key are absent
   and let you compare the stock balance/ledger before and after.
-- The examples use stable D22 delivery-reference/idempotency markers and avoid
+- The examples use stable transaction delivery-reference/idempotency markers and avoid
   double-incrementing inventory when the committed receipt block is rerun.
   `supplier_delivery_reference` itself is not UNIQUE in the current schema, so
   the sample's `NOT EXISTS` guard is an exercise convenience rather than a
@@ -161,7 +160,7 @@ The remaining numbered scripts are focused exercises and incremental source file
 
 - Review the comments at the top of each file for assumptions and dependencies.
 
-## D17 constraint-check behavior
+## Constraint-check exercise behavior
 
 `003_constraint_checks.sql` runs controlled `INSERT`, `UPDATE`, and `DELETE`
 attempts inside a PostgreSQL `DO` block. It creates uniquely named fixture

@@ -281,7 +281,7 @@ ORDER BY
     unit_price DESC;
 
 -- ============================================================
--- D18-T3: UPDATE safely inside transactions
+-- CRUD-PRACTICE: UPDATE safely inside transactions
 -- ============================================================
 -- Query 16: Temporarily increase the A4 paper price by 50.
 -- Expected: One row is returned with a temporary price of 230.00.
@@ -363,10 +363,10 @@ WHERE
     name = 'Atlas Office Supplies';
 
 -- ============================================================
--- D18-T3: DELETE safely inside transactions
+-- CRUD-PRACTICE: DELETE safely inside transactions
 -- ============================================================
 -- Query 18: Demonstrate a successful product DELETE without violating
--- the later D19 supplier_products foreign key.
+-- the supplier_products foreign key added by the supplier-offer exercise.
 -- The seeded products are intentionally retained because supplier offers
 -- reference them with ON DELETE RESTRICT. Create an unreferenced temporary
 -- product, delete it, then roll back the transaction.
@@ -383,7 +383,7 @@ INSERT INTO
         is_active
     )
 SELECT
-    'D18-DELETE-DEMO-001',
+    'CRUD-PRACTICE-DELETE-DEMO-001',
     'Temporary CRUD delete demonstration product',
     c.id,
     10.00,
@@ -401,12 +401,12 @@ SELECT
 FROM
     public.products
 WHERE
-    sku = 'D18-DELETE-DEMO-001';
+    sku = 'CRUD-PRACTICE-DELETE-DEMO-001';
 
 DELETE FROM
     public.products
 WHERE
-    sku = 'D18-DELETE-DEMO-001'
+    sku = 'CRUD-PRACTICE-DELETE-DEMO-001'
     AND name = 'Temporary CRUD delete demonstration product' RETURNING sku,
     name,
     category_id,
@@ -421,7 +421,7 @@ SELECT
 FROM
     public.products
 WHERE
-    sku = 'D18-DELETE-DEMO-001';
+    sku = 'CRUD-PRACTICE-DELETE-DEMO-001';
 
 -- Query 19: Demonstrate a successful supplier DELETE using an unused
 -- temporary supplier. The four seeded suppliers must remain because
@@ -438,7 +438,7 @@ INSERT INTO
         is_active
     )
 SELECT
-    'D18 CRUD Delete Demo Supplier',
+    'CRUD Delete Demo Supplier',
     'crud-delete-demo@example.invalid',
     '+20-000-000-0199',
     TRUE
@@ -449,7 +449,7 @@ WHERE
         FROM
             public.suppliers
         WHERE
-            name = 'D18 CRUD Delete Demo Supplier'
+            name = 'CRUD Delete Demo Supplier'
             AND contact_email = 'crud-delete-demo@example.invalid'
     );
 
@@ -460,13 +460,13 @@ SELECT
 FROM
     public.suppliers
 WHERE
-    name = 'D18 CRUD Delete Demo Supplier'
+    name = 'CRUD Delete Demo Supplier'
     AND contact_email = 'crud-delete-demo@example.invalid';
 
 DELETE FROM
     public.suppliers
 WHERE
-    name = 'D18 CRUD Delete Demo Supplier'
+    name = 'CRUD Delete Demo Supplier'
     AND contact_email = 'crud-delete-demo@example.invalid' RETURNING id,
     name,
     contact_email;
@@ -481,7 +481,7 @@ SELECT
 FROM
     public.suppliers
 WHERE
-    name = 'D18 CRUD Delete Demo Supplier'
+    name = 'CRUD Delete Demo Supplier'
     AND contact_email = 'crud-delete-demo@example.invalid';
 
 -- End-state check: all eight seeded products and four seeded suppliers remain.

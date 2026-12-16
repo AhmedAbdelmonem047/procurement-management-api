@@ -27,7 +27,7 @@ All three expected index names were present in `public.pg_indexes` when checked.
 
 ## Query evaluated
 
-The query is the D21 advanced query that returns each supplier's three most recent purchase orders, together with an item count, total quantity, and committed order value. The value is calculated from the historical agreed-price snapshot in `purchase_order_items.unit_price`.
+The query is the supplier purchase-order history query that returns each supplier's three most recent purchase orders, together with an item count, total quantity, and committed order value. The value is calculated from the historical agreed-price snapshot in `purchase_order_items.unit_price`.
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
@@ -277,6 +277,6 @@ For future evaluation:
 4. For future index changes, capture plans before creating candidate indexes and again afterward using the same data, query, and comparable database conditions.
 5. Retain indexes only when they support actual query patterns or foreign-key access needs; account for their storage and write-maintenance costs.
 
-## D21-T5 result
+## Supplier purchase-order history results
 
 The post-index execution plans and observations have been recorded. The candidate indexes were verified as present. A valid pre-index versus post-index performance comparison could not be completed because no pre-index execution plan was saved. This limitation is explicitly documented; no performance gain from index creation is claimed.

@@ -61,7 +61,7 @@ export class RequisitionsService {
 
   /**
    * Creates a requisition header and all its initial lines atomically.
-   * Kept as the one-call creation operation introduced in D29-T1; the database
+   * Creates the draft requisition and its initial lines in one transaction. The database
    * supplies the initial "draft" status.
    */
   async create(requesterId: bigint, dto: CreateRequisitionDto) {

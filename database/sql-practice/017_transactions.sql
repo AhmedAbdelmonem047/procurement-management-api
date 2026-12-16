@@ -10,9 +10,9 @@
 --   014_procurement_workflow_seed.sql
 --   016_receiving_inventory.sql
 --
--- The examples use stable D21 sample users, suppliers, products, and orders.
--- A dedicated D22 approval requisition/order is created below so approval
--- exercises do not mutate the reporting fixtures from D21.
+-- The examples use stable procurement reporting fixture users, suppliers, products, and orders.
+-- A dedicated TRANSACTION-PRACTICE approval requisition/order is created below so approval
+-- exercises do not mutate the reporting fixtures from REPORTING-FIXTURE.
 --
 -- Important:
 --   * Run the fixture setup first.
@@ -26,7 +26,7 @@
 -- 0. PRACTICE FIXTURE SETUP
 -- ============================================================================
 -- Creates one dedicated pending-approval purchase order for the approval
--- examples. Re-running this setup resets ONLY this D22 practice order to
+-- examples. Re-running this setup resets ONLY this TRANSACTION-PRACTICE practice order to
 -- pending_approval. Its approval history is intentionally retained, which
 -- demonstrates that approval decisions are historical events.
 
@@ -35,19 +35,19 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1
         FROM public.users
-        WHERE email = 'd21.it.requester@example.invalid'
+        WHERE email = 'reporting-fixture.it.requester@example.invalid'
     ) THEN
         RAISE EXCEPTION
-            'Missing D21 requester fixture. Run 014_procurement_workflow_seed.sql first.';
+            'Missing reporting requester fixture. Run 014_procurement_workflow_seed.sql first.';
     END IF;
 
     IF NOT EXISTS (
         SELECT 1
         FROM public.users
-        WHERE email = 'd21.approver@example.invalid'
+        WHERE email = 'reporting-fixture.approver@example.invalid'
     ) THEN
         RAISE EXCEPTION
-            'Missing D21 approver fixture. Run 014_procurement_workflow_seed.sql first.';
+            'Missing reporting approver fixture. Run 014_procurement_workflow_seed.sql first.';
     END IF;
 
     IF NOT EXISTS (
@@ -68,7 +68,7 @@ $$;
 
 BEGIN;
 
--- Create a separate D22 requisition for one laptop.
+-- Create a separate TRANSACTION-PRACTICE requisition for one laptop.
 INSERT INTO public.purchase_requisitions (
     requester_id,
     status,
@@ -81,7 +81,7 @@ SELECT
     TIMESTAMPTZ '2026-04-01 09:00:00+00',
     TIMESTAMPTZ '2026-04-01 09:00:00+00'
 FROM public.users AS u
-WHERE u.email = 'd21.it.requester@example.invalid'
+WHERE u.email = 'reporting-fixture.it.requester@example.invalid'
   AND NOT EXISTS (
       SELECT 1
       FROM public.purchase_requisitions AS existing
@@ -103,7 +103,7 @@ JOIN public.users AS requester
     ON requester.id = pr.requester_id
 JOIN public.products AS p
     ON p.sku = 'IT-LAPTOP-001'
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
 ON CONFLICT (purchase_requisition_id, product_id) DO UPDATE
 SET quantity = EXCLUDED.quantity;
@@ -127,7 +127,7 @@ JOIN public.users AS requester
     ON requester.id = pr.requester_id
 JOIN public.suppliers AS s
     ON s.contact_email = 'contact@cedar-it.example'
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND NOT EXISTS (
       SELECT 1
@@ -164,7 +164,7 @@ JOIN public.products AS p
 JOIN public.supplier_products AS sp
     ON sp.supplier_id = s.id
    AND sp.product_id = p.id
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -173,7 +173,7 @@ SET
     quantity = EXCLUDED.quantity,
     unit_price = EXCLUDED.unit_price;
 
--- Reset only the dedicated D22 practice order, not any D21 reporting order.
+-- Reset only the dedicated TRANSACTION-PRACTICE practice order, not any REPORTING-FIXTURE reporting order.
 UPDATE public.purchase_orders AS po
 SET
     status = 'pending_approval',
@@ -184,7 +184,7 @@ FROM public.purchase_requisitions AS pr,
 WHERE po.purchase_requisition_id = pr.id
   AND requester.id = pr.requester_id
   AND s.id = po.supplier_id
-  AND requester.email = 'd21.it.requester@example.invalid'
+  AND requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00';
@@ -204,7 +204,7 @@ BEGIN
             ON poi.purchase_order_id = po.id
         JOIN public.products AS p
             ON p.id = poi.product_id
-        WHERE requester.email = 'd21.it.requester@example.invalid'
+        WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
           AND s.contact_email = 'contact@cedar-it.example'
           AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
           AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -212,7 +212,7 @@ BEGIN
           AND p.sku = 'IT-LAPTOP-001'
           AND poi.quantity = 1
     ) THEN
-        RAISE EXCEPTION 'D22 approval practice order could not be prepared.';
+        RAISE EXCEPTION 'TRANSACTION-PRACTICE approval practice order could not be prepared.';
     END IF;
 END;
 $$;
@@ -238,7 +238,7 @@ JOIN public.purchase_order_items AS poi
     ON poi.purchase_order_id = po.id
 JOIN public.products AS p
     ON p.id = poi.product_id
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00';
@@ -262,7 +262,7 @@ JOIN public.users AS requester
     ON requester.id = pr.requester_id
 JOIN public.suppliers AS s
     ON s.id = po.supplier_id
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -278,7 +278,7 @@ FROM public.purchase_requisitions AS pr,
 WHERE po.purchase_requisition_id = pr.id
   AND requester.id = pr.requester_id
   AND s.id = po.supplier_id
-  AND requester.email = 'd21.it.requester@example.invalid'
+  AND requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -303,8 +303,8 @@ JOIN public.users AS requester
 JOIN public.suppliers AS s
     ON s.id = po.supplier_id
 JOIN public.users AS approver
-    ON approver.email = 'd21.approver@example.invalid'
-WHERE requester.email = 'd21.it.requester@example.invalid'
+    ON approver.email = 'reporting-fixture.approver@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -336,14 +336,14 @@ LEFT JOIN public.purchase_order_approvals AS poa
    AND poa.decided_at = TIMESTAMPTZ '2026-04-01 11:00:00+00'
 LEFT JOIN public.users AS approver
     ON approver.id = poa.approver_id
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00';
 
 COMMIT;
 
--- Expected committed result: the D22 practice PO is approved and has the
+-- Expected committed result: the TRANSACTION-PRACTICE practice PO is approved and has the
 -- approved decision dated 2026-04-01 11:00:00+00.
 
 
@@ -364,7 +364,7 @@ JOIN public.users AS requester
     ON requester.id = pr.requester_id
 JOIN public.suppliers AS s
     ON s.id = po.supplier_id
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -380,7 +380,7 @@ FROM public.purchase_requisitions AS pr,
 WHERE po.purchase_requisition_id = pr.id
   AND requester.id = pr.requester_id
   AND s.id = po.supplier_id
-  AND requester.email = 'd21.it.requester@example.invalid'
+  AND requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -405,8 +405,8 @@ JOIN public.users AS requester
 JOIN public.suppliers AS s
     ON s.id = po.supplier_id
 JOIN public.users AS approver
-    ON approver.email = 'd21.approver@example.invalid'
-WHERE requester.email = 'd21.it.requester@example.invalid'
+    ON approver.email = 'reporting-fixture.approver@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -422,7 +422,7 @@ FROM public.purchase_requisitions AS pr,
 WHERE po.purchase_requisition_id = pr.id
   AND requester.id = pr.requester_id
   AND s.id = po.supplier_id
-  AND requester.email = 'd21.it.requester@example.invalid'
+  AND requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -440,7 +440,7 @@ JOIN public.suppliers AS s
 LEFT JOIN public.purchase_order_approvals AS poa
     ON poa.purchase_order_id = po.id
    AND poa.decided_at = TIMESTAMPTZ '2026-04-01 12:00:00+00'
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00';
@@ -469,7 +469,7 @@ JOIN public.suppliers AS s
     ON s.id = po.supplier_id
 LEFT JOIN public.purchase_order_approvals AS poa
     ON poa.purchase_order_id = po.id
-WHERE requester.email = 'd21.it.requester@example.invalid'
+WHERE requester.email = 'reporting-fixture.it.requester@example.invalid'
   AND s.contact_email = 'contact@cedar-it.example'
   AND pr.created_at = TIMESTAMPTZ '2026-04-01 09:00:00+00'
   AND po.created_at = TIMESTAMPTZ '2026-04-01 10:00:00+00'
@@ -561,8 +561,8 @@ INSERT INTO public.idempotency_records (
 )
 VALUES (
     'goods_receipts.create',
-    'D22-COMMIT-CEDAR-20260401',
-    md5('D22-COMMIT-CEDAR-20260401') || md5('D22-COMMIT-CEDAR-20260401:body'),
+    'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401',
+    md5('TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401') || md5('TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401:body'),
     'processing',
     CURRENT_TIMESTAMP + INTERVAL '7 days'
 )
@@ -579,21 +579,21 @@ INSERT INTO public.goods_receipts (
 SELECT
     po.id,
     receiver.id,
-    'D22-COMMIT-CEDAR-20260401',
+    'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401',
     'draft',
     CURRENT_TIMESTAMP,
-    'D22-T4 COMMIT exercise: monitor partial delivery.'
+    'TRANSACTION-PRACTICE COMMIT exercise: monitor partial delivery.'
 FROM public.purchase_orders AS po
 JOIN public.suppliers AS s
     ON s.id = po.supplier_id
 JOIN public.users AS receiver
-    ON receiver.email = 'd21.approver@example.invalid'
+    ON receiver.email = 'reporting-fixture.approver@example.invalid'
 WHERE s.contact_email = 'contact@cedar-it.example'
   AND po.created_at = TIMESTAMPTZ '2026-01-28 10:00:00+00'
   AND NOT EXISTS (
       SELECT 1
       FROM public.goods_receipts AS existing
-      WHERE existing.supplier_delivery_reference = 'D22-COMMIT-CEDAR-20260401'
+      WHERE existing.supplier_delivery_reference = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
   );
 
 INSERT INTO public.goods_receipt_items (
@@ -616,7 +616,7 @@ JOIN public.purchase_order_items AS poi
     ON poi.purchase_order_id = gr.purchase_order_id
 JOIN public.products AS p
     ON p.id = poi.product_id
-WHERE gr.supplier_delivery_reference = 'D22-COMMIT-CEDAR-20260401'
+WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
   AND p.sku = 'IT-MONITOR-001'
   AND NOT EXISTS (
       SELECT 1
@@ -643,7 +643,7 @@ BEGIN
             ON gri.goods_receipt_id = gr.id
         JOIN public.products AS p
             ON p.id = gri.product_id
-        WHERE gr.supplier_delivery_reference = 'D22-COMMIT-CEDAR-20260401'
+        WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
           AND p.sku = 'IT-MONITOR-001'
           AND gri.quantity_accepted = 2
           AND gri.quantity_rejected = 1
@@ -671,15 +671,15 @@ WITH new_movement AS (
         gri.quantity_accepted,
         gri.id,
         receiver.id,
-        'D22-COMMIT-CEDAR-20260401'
+        'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
     FROM public.goods_receipts AS gr
     JOIN public.goods_receipt_items AS gri
         ON gri.goods_receipt_id = gr.id
     JOIN public.products AS p
         ON p.id = gri.product_id
     JOIN public.users AS receiver
-        ON receiver.email = 'd21.approver@example.invalid'
-    WHERE gr.supplier_delivery_reference = 'D22-COMMIT-CEDAR-20260401'
+        ON receiver.email = 'reporting-fixture.approver@example.invalid'
+    WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
       AND p.sku = 'IT-MONITOR-001'
       AND gr.status = 'draft'
       AND gri.quantity_accepted > 0
@@ -708,7 +708,7 @@ SET
     status = 'posted',
     posted_at = CURRENT_TIMESTAMP,
     updated_at = CURRENT_TIMESTAMP
-WHERE gr.supplier_delivery_reference = 'D22-COMMIT-CEDAR-20260401'
+WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
   AND gr.status = 'draft'
   AND EXISTS (
       SELECT 1
@@ -774,7 +774,7 @@ WHERE po.supplier_id = s.id
       SELECT 1
       FROM public.goods_receipts AS gr
       WHERE gr.purchase_order_id = po.id
-        AND gr.supplier_delivery_reference = 'D22-COMMIT-CEDAR-20260401'
+        AND gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
         AND gr.status = 'posted'
   );
 
@@ -784,13 +784,13 @@ SET
     status = 'completed',
     response_status_code = 201,
     response_body = jsonb_build_object(
-        'supplierDeliveryReference', 'D22-COMMIT-CEDAR-20260401',
+        'supplierDeliveryReference', 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401',
         'acceptedQuantity', 2,
         'rejectedQuantity', 1
     ),
     completed_at = CURRENT_TIMESTAMP
 WHERE operation = 'goods_receipts.create'
-  AND idempotency_key = 'D22-COMMIT-CEDAR-20260401'
+  AND idempotency_key = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
   AND status = 'processing';
 
 -- Inspect the complete unit of work before committing.
@@ -818,8 +818,8 @@ JOIN public.purchase_orders AS po
     ON po.id = gr.purchase_order_id
 LEFT JOIN public.idempotency_records AS ir
     ON ir.operation = 'goods_receipts.create'
-   AND ir.idempotency_key = 'D22-COMMIT-CEDAR-20260401'
-WHERE gr.supplier_delivery_reference = 'D22-COMMIT-CEDAR-20260401';
+   AND ir.idempotency_key = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401'
+WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-COMMIT-CEDAR-20260401';
 
 COMMIT;
 
@@ -924,8 +924,8 @@ INSERT INTO public.idempotency_records (
 )
 VALUES (
     'goods_receipts.create',
-    'D22-ROLLBACK-ATLAS-20260401',
-    md5('D22-ROLLBACK-ATLAS-20260401') || md5('D22-ROLLBACK-ATLAS-20260401:body'),
+    'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401',
+    md5('TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401') || md5('TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401:body'),
     'processing',
     CURRENT_TIMESTAMP + INTERVAL '7 days'
 )
@@ -942,21 +942,21 @@ INSERT INTO public.goods_receipts (
 SELECT
     po.id,
     receiver.id,
-    'D22-ROLLBACK-ATLAS-20260401',
+    'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401',
     'draft',
     CURRENT_TIMESTAMP,
-    'D22-T4 ROLLBACK exercise: this receipt must not persist.'
+    'TRANSACTION-PRACTICE ROLLBACK exercise: this receipt must not persist.'
 FROM public.purchase_orders AS po
 JOIN public.suppliers AS s
     ON s.id = po.supplier_id
 JOIN public.users AS receiver
-    ON receiver.email = 'd21.approver@example.invalid'
+    ON receiver.email = 'reporting-fixture.approver@example.invalid'
 WHERE s.contact_email = 'sales@atlas-office.example'
   AND po.created_at = TIMESTAMPTZ '2026-01-20 10:00:00+00'
   AND NOT EXISTS (
       SELECT 1
       FROM public.goods_receipts AS existing
-      WHERE existing.supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401'
+      WHERE existing.supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
   );
 
 INSERT INTO public.goods_receipt_items (
@@ -979,7 +979,7 @@ JOIN public.purchase_order_items AS poi
     ON poi.purchase_order_id = gr.purchase_order_id
 JOIN public.products AS p
     ON p.id = poi.product_id
-WHERE gr.supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401'
+WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
   AND p.sku = 'OFF-PAPER-A4-001'
   AND NOT EXISTS (
       SELECT 1
@@ -1006,7 +1006,7 @@ BEGIN
             ON gri.goods_receipt_id = gr.id
         JOIN public.products AS p
             ON p.id = gri.product_id
-        WHERE gr.supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401'
+        WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
           AND p.sku = 'OFF-PAPER-A4-001'
           AND gri.quantity_accepted = 3
           AND gri.quantity_rejected = 0
@@ -1032,15 +1032,15 @@ WITH new_movement AS (
         gri.quantity_accepted,
         gri.id,
         receiver.id,
-        'D22-ROLLBACK-ATLAS-20260401'
+        'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
     FROM public.goods_receipts AS gr
     JOIN public.goods_receipt_items AS gri
         ON gri.goods_receipt_id = gr.id
     JOIN public.products AS p
         ON p.id = gri.product_id
     JOIN public.users AS receiver
-        ON receiver.email = 'd21.approver@example.invalid'
-    WHERE gr.supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401'
+        ON receiver.email = 'reporting-fixture.approver@example.invalid'
+    WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
       AND p.sku = 'OFF-PAPER-A4-001'
       AND gr.status = 'draft'
       AND gri.quantity_accepted > 0
@@ -1068,7 +1068,7 @@ SET
     status = 'posted',
     posted_at = CURRENT_TIMESTAMP,
     updated_at = CURRENT_TIMESTAMP
-WHERE gr.supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401'
+WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
   AND gr.status = 'draft'
   AND EXISTS (
       SELECT 1
@@ -1133,7 +1133,7 @@ WHERE po.supplier_id = s.id
       SELECT 1
       FROM public.goods_receipts AS gr
       WHERE gr.purchase_order_id = po.id
-        AND gr.supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401'
+        AND gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
         AND gr.status = 'posted'
   );
 
@@ -1142,13 +1142,13 @@ SET
     status = 'completed',
     response_status_code = 201,
     response_body = jsonb_build_object(
-        'supplierDeliveryReference', 'D22-ROLLBACK-ATLAS-20260401',
+        'supplierDeliveryReference', 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401',
         'acceptedQuantity', 3,
         'rejectedQuantity', 0
     ),
     completed_at = CURRENT_TIMESTAMP
 WHERE operation = 'goods_receipts.create'
-  AND idempotency_key = 'D22-ROLLBACK-ATLAS-20260401'
+  AND idempotency_key = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
   AND status = 'processing';
 
 -- Inspect temporary state: the receipt is posted, movement is +3, the balance
@@ -1175,8 +1175,8 @@ JOIN public.purchase_orders AS po
     ON po.id = gr.purchase_order_id
 LEFT JOIN public.idempotency_records AS ir
     ON ir.operation = 'goods_receipts.create'
-   AND ir.idempotency_key = 'D22-ROLLBACK-ATLAS-20260401'
-WHERE gr.supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401';
+   AND ir.idempotency_key = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
+WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401';
 
 ROLLBACK;
 
@@ -1186,13 +1186,13 @@ SELECT
     NOT EXISTS (
         SELECT 1
         FROM public.goods_receipts
-        WHERE supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401'
+        WHERE supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
     ) AS receipt_rolled_back,
     NOT EXISTS (
         SELECT 1
         FROM public.idempotency_records
         WHERE operation = 'goods_receipts.create'
-          AND idempotency_key = 'D22-ROLLBACK-ATLAS-20260401'
+          AND idempotency_key = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
     ) AS idempotency_rolled_back,
     NOT EXISTS (
         SELECT 1
@@ -1201,7 +1201,7 @@ SELECT
             ON gri.id = im.goods_receipt_item_id
         JOIN public.goods_receipts AS gr
             ON gr.id = gri.goods_receipt_id
-        WHERE gr.supplier_delivery_reference = 'D22-ROLLBACK-ATLAS-20260401'
+        WHERE gr.supplier_delivery_reference = 'TRANSACTION-PRACTICE-ROLLBACK-ATLAS-20260401'
     ) AS movement_rolled_back;
 
 SELECT

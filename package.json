@@ -32,8 +32,10 @@
     "test:supplier-catalog": "tsx --test test/supplier-catalog-services.spec.ts test/supplier-catalog-api.spec.ts",
     "pretest:supplier-catalog": "npm run prisma:generate",
     "prestart:debug": "npm run prisma:generate",
-    "test:procurement": "tsx --test test/procurement-requisitions.spec.ts test/procurement-purchase-orders.spec.ts test/procurement-status-transitions.spec.ts",
-    "pretest:procurement": "npm run prisma:generate"
+    "test:procurement": "tsx --test test/procurement-requisitions.spec.ts test/procurement-purchase-orders.spec.ts test/procurement-purchase-order-api.spec.ts test/procurement-status-transitions.spec.ts",
+    "test:purchase-orders": "tsx --test test/procurement-purchase-orders.spec.ts test/procurement-purchase-order-api.spec.ts test/procurement-status-transitions.spec.ts",
+    "pretest:procurement": "npm run prisma:generate",
+    "pretest:purchase-orders": "npm run prisma:generate"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

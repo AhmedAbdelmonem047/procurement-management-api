@@ -32,7 +32,7 @@ const response: HttpBinGetResponse = await client.get<HttpBinGetResponse>(
       active: true,
     },
     headers: {
-      "X-Request-Source": "D24-T2 example",
+      "X-Request-Source": "http-client example",
     },
   },
 );

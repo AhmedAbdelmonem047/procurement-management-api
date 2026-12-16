@@ -10,7 +10,7 @@
 --
 -- The supplier-product sample associations below are inserted once.
 -- The purchase-order examples use CTE sample data because the actual
--- purchase_orders and purchase_order_items tables are created in D20.
+-- purchase_orders and purchase_order_items tables are created by the purchase-order schema exercise.
 --
 -- Currency is not defined in the current database schema.
 -- All monetary values below are illustrative amounts in one consistent currency.
@@ -77,7 +77,7 @@ ON CONFLICT DO NOTHING;
 
 
 -- ============================================================
--- D19-T3: GROUP BY / HAVING
+-- AGGREGATION-QUERY: GROUP BY / HAVING
 -- ============================================================
 
 -- Query 1: Count the number of products offered by each supplier.
@@ -159,7 +159,7 @@ ORDER BY supplier_count DESC, p.sku;
 -- Query 4: Calculate total actual sample spending per supplier.
 -- HAVING returns only suppliers with spending greater than 10,000.
 --
--- The CTE simulates purchase-order line data until D20 creates
+-- The CTE simulates purchase-order line data until the purchase-order schema exercise creates
 -- the actual purchase_orders and purchase_order_items tables.
 --
 -- Expected:
@@ -229,7 +229,7 @@ ORDER BY total_supplier_spending DESC;
 
 
 -- ============================================================
--- D19-T4: Order totals
+-- AGGREGATION-QUERY: Order totals
 -- ============================================================
 
 -- Query 5: Calculate the total value of each purchase order.
@@ -309,7 +309,7 @@ ORDER BY ol.order_date, ol.order_number;
 
 
 -- ============================================================
--- D19-T4: Monthly spending
+-- AGGREGATION-QUERY: Monthly spending
 -- ============================================================
 
 -- Query 6: Calculate total procurement spending for each month.

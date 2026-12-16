@@ -33,9 +33,12 @@ transition.
 | `received`           | —                                   | Terminal.                                                    |
 | `cancelled`          | —                                   | Terminal.                                                    |
 
-Purchase orders are currently created in `draft`. Later approval, issue, and
-receiving operations must call the shared assertion in
-`src/modules/procurement/status-transitions.ts` before writing a status change.
+Purchase orders are created in `draft` from approved requisitions. The manager
+submits a draft to `pending_approval`; an authorized approver then approves or
+rejects it. Approval/rejection updates the order and appends an `Approval`
+record in one transaction. Cancellation before issue is recorded in `AuditLog`.
+Every transition uses the shared assertion in
+`src/modules/procurement/status-transitions.ts` and a locked, conditional update.
 
 ## Enforcement layers
 
@@ -56,4 +59,7 @@ receiving operations must call the shared assertion in
 
 A same-state update is treated as a no-op by the triggers; any changed status
 must follow the transition matrix. Approval and goods-receipt event statuses
-are not lifecycle state machines in this task and are unchanged.
+are not lifecycle state machines. Purchase-order item rows are separately
+protected by the `20261216_immutable_purchase_order_items` trigger: updates and
+deletes are rejected so the line quantity and price snapshot cannot be
+rewritten.

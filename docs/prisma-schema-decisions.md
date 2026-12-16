@@ -2,7 +2,7 @@
 
 ## Scope
 
-`prisma/schema.prisma` is the application data model introduced for D26. The
+`prisma/schema.prisma` is the application data model and source of truth for the NestJS API. The
 files under `database/sql-practice/` are retained as the SQL learning history;
 they are not a second schema to apply on top of Prisma migrations. From the
 first application migration onward, Prisma migrations are the schema source
@@ -82,9 +82,10 @@ ledger/balance reconciliation, and atomic receipt posting remain transaction
 workflow responsibilities as documented in `docs/erd.md` and
 `database/sql-practice/016_receiving_inventory.sql`.
 
-## Scope intentionally not included in D26-T1 through D26-T3
+## Schema and migration boundaries
 
-These tasks add model definitions only. They do not create a migration, reset a
-database, seed data, or modify `.env`. Those are D26-T4/D26-T5 activities and
-must be performed only against the disposable local development database
-after its contents have been backed up and verified as safe to reset.
+The Prisma model describes the application's tables, relations, indexes, and
+unique constraints. Creating or changing a model does not itself reset a
+database, seed records, or modify `.env`. Generate and review migrations as a
+separate operation. Apply destructive database setup only to the disposable
+local development database after backing it up and verifying its target.

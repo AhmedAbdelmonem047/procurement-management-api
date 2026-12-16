@@ -8,12 +8,12 @@ DO $constraint_checks$
 DECLARE
     v_suffix TEXT := REPLACE(gen_random_uuid()::TEXT, '-', '');
 
-    v_email TEXT := 'd17-' || v_suffix || '@example.invalid';
-    v_second_email TEXT := 'd17-second-' || v_suffix || '@example.invalid';
-    v_supplier_name TEXT := 'D17 Test Supplier ' || v_suffix;
-    v_category_name TEXT := 'D17 Test Category ' || v_suffix;
-    v_sku TEXT := 'D17-' || UPPER(v_suffix);
-    v_second_sku TEXT := 'D17-SECOND-' || UPPER(v_suffix);
+    v_email TEXT := 'constraint-check-' || v_suffix || '@example.invalid';
+    v_second_email TEXT := 'constraint-check-second-' || v_suffix || '@example.invalid';
+    v_supplier_name TEXT := 'Constraint Check Test Supplier ' || v_suffix;
+    v_category_name TEXT := 'Constraint Check Test Category ' || v_suffix;
+    v_sku TEXT := 'CONSTRAINT-CHECK-' || UPPER(v_suffix);
+    v_second_sku TEXT := 'CONSTRAINT-CHECK-SECOND-' || UPPER(v_suffix);
 
     v_user_id BIGINT;
     v_second_user_id BIGINT;
@@ -25,7 +25,7 @@ DECLARE
     v_new_category_id BIGINT;
     v_product_category_id BIGINT;
 BEGIN
-    RAISE NOTICE 'Starting D17-T5 constraint checks in database: %', current_database();
+    RAISE NOTICE 'Starting constraint checks in database: %', current_database();
 
     IF current_database() <> 'procurement_db' THEN
         RAISE EXCEPTION 'Wrong database. Connect to procurement_db before running this script.';
@@ -33,11 +33,11 @@ BEGIN
 
     -- Create valid fixtures for the negative tests.
     INSERT INTO public.users (email, password_hash)
-    VALUES (v_email, 'd17-test-only-not-a-real-password-hash')
+    VALUES (v_email, 'constraint-check-test-only-not-a-real-password-hash')
     RETURNING id INTO v_user_id;
 
     INSERT INTO public.users (email, password_hash)
-    VALUES (v_second_email, 'd17-test-only-not-a-real-password-hash')
+    VALUES (v_second_email, 'constraint-check-test-only-not-a-real-password-hash')
     RETURNING id INTO v_second_user_id;
 
     INSERT INTO public.suppliers (name)
@@ -49,17 +49,17 @@ BEGIN
     RETURNING id INTO v_category_id;
 
     INSERT INTO public.products (sku, name, category_id, unit_price)
-    VALUES (v_sku, 'D17 Test Product ' || v_suffix, v_category_id, 10.00)
+    VALUES (v_sku, 'Constraint Check Test Product ' || v_suffix, v_category_id, 10.00)
     RETURNING id INTO v_product_id;
 
     INSERT INTO public.products (sku, name, category_id, unit_price)
-    VALUES (v_second_sku, 'D17 Second Test Product ' || v_suffix, v_category_id, 20.00)
+    VALUES (v_second_sku, 'Second Constraint Check Test Product ' || v_suffix, v_category_id, 20.00)
     RETURNING id INTO v_second_product_id;
 
     -- INSERT: duplicate user email must violate UNIQUE.
     BEGIN
         INSERT INTO public.users (email, password_hash)
-        VALUES (v_email, 'd17-duplicate-email-test');
+        VALUES (v_email, 'constraint-check-duplicate-email-test');
         RAISE EXCEPTION 'FAIL: duplicate user email was accepted.';
     EXCEPTION
         WHEN unique_violation THEN
@@ -69,7 +69,7 @@ BEGIN
     -- INSERT: required user email must reject NULL.
     BEGIN
         INSERT INTO public.users (email, password_hash)
-        VALUES (NULL, 'd17-null-email-test');
+        VALUES (NULL, 'constraint-check-null-email-test');
         RAISE EXCEPTION 'FAIL: NULL users.email was accepted.';
     EXCEPTION
         WHEN not_null_violation THEN
@@ -79,7 +79,7 @@ BEGIN
     -- INSERT: email and password hash must not be blank or whitespace-only.
     BEGIN
         INSERT INTO public.users (email, password_hash)
-        VALUES ('   ', 'd17-blank-email-test');
+        VALUES ('   ', 'constraint-check-blank-email-test');
         RAISE EXCEPTION 'FAIL: blank users.email was accepted.';
     EXCEPTION
         WHEN check_violation THEN
@@ -88,7 +88,7 @@ BEGIN
 
     BEGIN
         INSERT INTO public.users (email, password_hash)
-        VALUES ('d17-blank-hash-' || v_suffix || '@example.invalid', '   ');
+        VALUES ('constraint-check-blank-hash-' || v_suffix || '@example.invalid', '   ');
         RAISE EXCEPTION 'FAIL: blank users.password_hash was accepted.';
     EXCEPTION
         WHEN check_violation THEN
@@ -98,7 +98,7 @@ BEGIN
     -- INSERT: required user password hash must reject NULL.
     BEGIN
         INSERT INTO public.users (email, password_hash)
-        VALUES ('d17-null-hash-' || v_suffix || '@example.invalid', NULL);
+        VALUES ('constraint-check-null-hash-' || v_suffix || '@example.invalid', NULL);
         RAISE EXCEPTION 'FAIL: NULL users.password_hash was accepted.';
     EXCEPTION
         WHEN not_null_violation THEN
@@ -156,7 +156,7 @@ BEGIN
     -- INSERT: product SKU and name must reject NULL.
     BEGIN
         INSERT INTO public.products (sku, name, category_id, unit_price)
-        VALUES (NULL, 'D17 Null SKU', v_category_id, 1.00);
+        VALUES (NULL, 'Constraint Check Null SKU', v_category_id, 1.00);
         RAISE EXCEPTION 'FAIL: NULL products.sku was accepted.';
     EXCEPTION
         WHEN not_null_violation THEN
@@ -165,7 +165,7 @@ BEGIN
 
     BEGIN
         INSERT INTO public.products (sku, name, category_id, unit_price)
-        VALUES ('D17-NULL-NAME-' || UPPER(v_suffix), NULL, v_category_id, 1.00);
+        VALUES ('CONSTRAINT-CHECK-NULL-NAME-' || UPPER(v_suffix), NULL, v_category_id, 1.00);
         RAISE EXCEPTION 'FAIL: NULL products.name was accepted.';
     EXCEPTION
         WHEN not_null_violation THEN
@@ -175,7 +175,7 @@ BEGIN
     -- INSERT: product SKU must reject duplicate and whitespace-only values.
     BEGIN
         INSERT INTO public.products (sku, name, category_id, unit_price)
-        VALUES (v_sku, 'D17 Duplicate SKU', v_category_id, 1.00);
+        VALUES (v_sku, 'CONSTRAINT-CHECK Duplicate SKU', v_category_id, 1.00);
         RAISE EXCEPTION 'FAIL: duplicate products.sku was accepted.';
     EXCEPTION
         WHEN unique_violation THEN
@@ -184,7 +184,7 @@ BEGIN
 
     BEGIN
         INSERT INTO public.products (sku, name, category_id, unit_price)
-        VALUES ('   ', 'D17 Invalid SKU', v_category_id, 1.00);
+        VALUES ('   ', 'CONSTRAINT-CHECK Invalid SKU', v_category_id, 1.00);
         RAISE EXCEPTION 'FAIL: blank products.sku was accepted.';
     EXCEPTION
         WHEN check_violation THEN
@@ -194,7 +194,7 @@ BEGIN
     -- INSERT: required product category and price must reject NULL.
     BEGIN
         INSERT INTO public.products (sku, name, category_id, unit_price)
-        VALUES ('D17-NULL-CAT-' || UPPER(v_suffix), 'D17 Null Category', NULL, 1.00);
+        VALUES ('CONSTRAINT-CHECK-NULL-CAT-' || UPPER(v_suffix), 'Constraint Check Null Category', NULL, 1.00);
         RAISE EXCEPTION 'FAIL: NULL products.category_id was accepted.';
     EXCEPTION
         WHEN not_null_violation THEN
@@ -203,7 +203,7 @@ BEGIN
 
     BEGIN
         INSERT INTO public.products (sku, name, category_id, unit_price)
-        VALUES ('D17-NULL-PRICE-' || UPPER(v_suffix), 'D17 Null Price', v_category_id, NULL);
+        VALUES ('CONSTRAINT-CHECK-NULL-PRICE-' || UPPER(v_suffix), 'Constraint Check Null Price', v_category_id, NULL);
         RAISE EXCEPTION 'FAIL: NULL products.unit_price was accepted.';
     EXCEPTION
         WHEN not_null_violation THEN
@@ -213,7 +213,7 @@ BEGIN
     -- INSERT: product price must not be negative.
     BEGIN
         INSERT INTO public.products (sku, name, category_id, unit_price)
-        VALUES ('D17-NEG-' || UPPER(v_suffix), 'D17 Negative Price', v_category_id, -0.01);
+        VALUES ('CONSTRAINT-CHECK-NEG-' || UPPER(v_suffix), 'Constraint Check Negative Price', v_category_id, -0.01);
         RAISE EXCEPTION 'FAIL: negative products.unit_price was accepted.';
     EXCEPTION
         WHEN check_violation THEN
@@ -227,7 +227,7 @@ BEGIN
 
     BEGIN
         INSERT INTO public.products (sku, name, category_id, unit_price)
-        VALUES ('D17-FK-' || UPPER(v_suffix), 'D17 Invalid Category', v_missing_category_id, 1.00);
+        VALUES ('CONSTRAINT-CHECK-FK-' || UPPER(v_suffix), 'Constraint Check Invalid Category', v_missing_category_id, 1.00);
         RAISE EXCEPTION 'FAIL: products.category_id accepted a missing category.';
     EXCEPTION
         WHEN foreign_key_violation THEN
@@ -336,6 +336,6 @@ BEGIN
     DELETE FROM public.users
     WHERE id IN (v_user_id, v_second_user_id);
 
-    RAISE NOTICE 'D17-T5 completed: all expected violations were detected; test fixtures were removed.';
+    RAISE NOTICE 'Constraint checks completed: all expected violations were detected; test fixtures were removed.';
 END;
 $constraint_checks$;

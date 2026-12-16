@@ -1,16 +1,18 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service.js";
-import type { Prisma } from "../../generated/prisma/client.js";
+import { Prisma } from "../../generated/prisma/client.js";
 import { CreatePurchaseOrderDto } from "./dto/create-purchase-order.dto.js";
+import { assertAllowedPurchaseOrderStatusTransition } from "./status-transitions.js";
 
 const POSTGRES_BIGINT_MAX = 9_223_372_036_854_775_807n;
 const POSTGRES_INTEGER_MAX = 2_147_483_647;
 const MAX_PURCHASE_ORDER_ITEMS = 100;
-const SOURCE_REQUISITION_STATUSES = ["submitted", "approved"];
+const NON_RESERVING_ORDER_STATUSES = ["rejected", "cancelled"];
 
 const purchaseOrderInclude = {
   supplier: { select: { id: true, name: true, isActive: true } },
@@ -22,28 +24,42 @@ const purchaseOrderInclude = {
         select: { id: true, sku: true, name: true, isActive: true },
       },
       supplierProduct: {
-        select: { supplierSku: true, unitPrice: true },
+        select: { supplierSku: true },
       },
       requisitionItem: {
         select: { id: true, quantity: true },
       },
     },
   },
+  approvals: {
+    orderBy: [{ decidedAt: "desc" }, { id: "desc" }],
+    include: {
+      approver: { select: { id: true, email: true } },
+    },
+  },
 } satisfies Prisma.PurchaseOrderInclude;
 
 type PurchaseOrderTransaction = Prisma.TransactionClient;
 type PurchaseOrderLineInput = { productId: bigint; quantity: number };
+type OrderForTotals = {
+  items: Array<{
+    quantity: number;
+    unitPrice: Prisma.Decimal | string | number;
+  }>;
+};
 
 @Injectable()
 export class PurchaseOrdersService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Creates a draft purchase order from a submitted/approved requisition.
-   * Every line must exist on the requisition and have a supplier-specific
-   * offer. Unit prices are copied from that offer, never trusted from the body.
+   * Creates a draft purchase order from an approved requisition. The caller
+   * chooses the supplier and ordered quantities; product references must come
+   * from the requisition, and prices always come from that supplier's offer.
+   * Quantities already reserved by non-cancelled/non-rejected orders count
+   * against the requisition's requested quantity.
    */
-  async createDraft(
+  async createFromApprovedRequisition(
     purchaseRequisitionId: bigint,
     dto: CreatePurchaseOrderDto,
   ) {
@@ -68,9 +84,14 @@ export class PurchaseOrdersService {
       if (!requisition) {
         throw new NotFoundException("Purchase requisition not found");
       }
-      if (!SOURCE_REQUISITION_STATUSES.includes(requisition.status)) {
+      if (requisition.status !== "approved") {
         throw new BadRequestException(
-          "A purchase order can only be created from a submitted or approved requisition",
+          "A purchase order can only be created from an approved requisition",
+        );
+      }
+      if (requisition.items.length === 0) {
+        throw new BadRequestException(
+          "A purchase order cannot be created from an empty requisition",
         );
       }
 
@@ -93,18 +114,19 @@ export class PurchaseOrdersService {
       );
       if (notRequestedProducts.length > 0) {
         throw new BadRequestException(
-          "Every purchase-order product must exist on the source requisition",
+          "Every purchase-order product must exist on the approved requisition",
         );
       }
 
       await this.lockAndVerifyActiveProducts(transaction, productIds);
+      await this.lockSupplierProductOffers(transaction, supplierId, productIds);
 
       const offers = await transaction.supplierProduct.findMany({
         where: {
           supplierId,
           productId: { in: productIds },
         },
-        select: { productId: true, unitPrice: true, supplierSku: true },
+        select: { productId: true, unitPrice: true },
       });
       const offersByProductId = new Map(
         offers.map((offer) => [offer.productId, offer]),
@@ -118,16 +140,53 @@ export class PurchaseOrdersService {
         );
       }
 
-      return transaction.purchaseOrder.create({
+      // The requisition lock serializes this check across concurrent order
+      // creation requests for the same requisition.
+      const previouslyOrderedItems =
+        await transaction.purchaseOrderItem.findMany({
+          where: {
+            purchaseRequisitionId,
+            productId: { in: productIds },
+            purchaseOrder: {
+              is: { status: { notIn: NON_RESERVING_ORDER_STATUSES } },
+            },
+          },
+          select: { productId: true, quantity: true },
+        });
+      const previouslyOrderedQuantities = new Map<bigint, bigint>();
+      for (const item of previouslyOrderedItems) {
+        previouslyOrderedQuantities.set(
+          item.productId,
+          (previouslyOrderedQuantities.get(item.productId) ?? 0n) +
+            BigInt(item.quantity),
+        );
+      }
+
+      for (const item of items) {
+        const requestedQuantity = requisitionQuantities.get(item.productId);
+        if (requestedQuantity === undefined) continue;
+        const previouslyOrdered =
+          previouslyOrderedQuantities.get(item.productId) ?? 0n;
+        if (
+          previouslyOrdered + BigInt(item.quantity) >
+          BigInt(requestedQuantity)
+        ) {
+          throw new ConflictException(
+            `Ordered quantity for product ${item.productId} would exceed the approved requisition quantity`,
+          );
+        }
+      }
+
+      const created = await transaction.purchaseOrder.create({
         data: {
-          purchaseRequisitionId,
-          supplierId,
+          purchaseRequisition: { connect: { id: purchaseRequisitionId } },
+          supplier: { connect: { id: supplierId } },
           items: {
-            // Prisma's unchecked nested input derives purchaseRequisitionId and
-            // supplierId from the parent order's composite relationship keys.
+            // Copy the header/source context into the immutable line. The
+            // composite foreign keys keep it aligned with the order,
+            // requisition item, and supplier offer.
             create: items.map((item) => {
               const offer = offersByProductId.get(item.productId);
-              // The previous offer check guarantees this lookup succeeds.
               if (!offer) {
                 throw new BadRequestException(
                   "The selected supplier does not offer a requested product",
@@ -135,8 +194,27 @@ export class PurchaseOrdersService {
               }
 
               return {
-                productId: item.productId,
                 quantity: item.quantity,
+                // These composite connects populate the line's immutable
+                // purchaseRequisitionId, supplierId, and productId references.
+                requisitionItem: {
+                  connect: {
+                    purchaseRequisitionId_productId: {
+                      purchaseRequisitionId,
+                      productId: item.productId,
+                    },
+                  },
+                },
+                supplierProduct: {
+                  connect: {
+                    supplierId_productId: {
+                      supplierId,
+                      productId: item.productId,
+                    },
+                  },
+                },
+                product: { connect: { id: item.productId } },
+                // Price is an intentional historical snapshot on the PO line.
                 unitPrice: offer.unitPrice,
               };
             }),
@@ -144,6 +222,128 @@ export class PurchaseOrdersService {
         },
         include: purchaseOrderInclude,
       });
+
+      return this.withCalculatedTotals(created);
+    });
+  }
+
+  /** Moves a draft order into the approval queue. */
+  async submitForApproval(purchaseOrderId: bigint, actorId: bigint) {
+    this.validatePositiveBigInt(purchaseOrderId, "Purchase order ID");
+    this.validatePositiveBigInt(actorId, "Actor ID");
+
+    return this.prisma.$transaction(async (transaction) => {
+      const order = await this.lockPurchaseOrder(transaction, purchaseOrderId);
+      assertAllowedPurchaseOrderStatusTransition(
+        order.status,
+        "pending_approval",
+      );
+      await this.assertActiveActor(transaction, actorId);
+
+      const update = await transaction.purchaseOrder.updateMany({
+        where: { id: purchaseOrderId, status: order.status },
+        data: { status: "pending_approval" },
+      });
+      this.assertSingleTransition(update.count);
+
+      await transaction.auditLog.create({
+        data: {
+          actorId,
+          action: "purchase_order.submitted_for_approval",
+          entityType: "purchase_order",
+          entityId: purchaseOrderId.toString(),
+          oldValues: { status: order.status },
+          newValues: { status: "pending_approval" },
+        },
+      });
+
+      const updated = await transaction.purchaseOrder.findUniqueOrThrow({
+        where: { id: purchaseOrderId },
+        include: purchaseOrderInclude,
+      });
+      return this.withCalculatedTotals(updated);
+    });
+  }
+
+  /** Records an approval decision and its authenticated approver atomically. */
+  async approve(purchaseOrderId: bigint, approverId: bigint) {
+    return this.decide(purchaseOrderId, approverId, "approved");
+  }
+
+  /** Records a rejection decision and its authenticated approver atomically. */
+  async reject(purchaseOrderId: bigint, approverId: bigint) {
+    return this.decide(purchaseOrderId, approverId, "rejected");
+  }
+
+  /** Cancels an order before issue and records the authenticated actor. */
+  async cancel(purchaseOrderId: bigint, actorId: bigint) {
+    this.validatePositiveBigInt(purchaseOrderId, "Purchase order ID");
+    this.validatePositiveBigInt(actorId, "Actor ID");
+
+    return this.prisma.$transaction(async (transaction) => {
+      const order = await this.lockPurchaseOrder(transaction, purchaseOrderId);
+      assertAllowedPurchaseOrderStatusTransition(order.status, "cancelled");
+      await this.assertActiveActor(transaction, actorId);
+
+      const update = await transaction.purchaseOrder.updateMany({
+        where: { id: purchaseOrderId, status: order.status },
+        data: { status: "cancelled" },
+      });
+      this.assertSingleTransition(update.count);
+
+      await transaction.auditLog.create({
+        data: {
+          actorId,
+          action: "purchase_order.cancelled",
+          entityType: "purchase_order",
+          entityId: purchaseOrderId.toString(),
+          oldValues: { status: order.status },
+          newValues: { status: "cancelled" },
+        },
+      });
+
+      const updated = await transaction.purchaseOrder.findUniqueOrThrow({
+        where: { id: purchaseOrderId },
+        include: purchaseOrderInclude,
+      });
+      return this.withCalculatedTotals(updated);
+    });
+  }
+
+  private async decide(
+    purchaseOrderId: bigint,
+    approverId: bigint,
+    decision: "approved" | "rejected",
+  ) {
+    this.validatePositiveBigInt(purchaseOrderId, "Purchase order ID");
+    this.validatePositiveBigInt(approverId, "Approver ID");
+
+    return this.prisma.$transaction(async (transaction) => {
+      const order = await this.lockPurchaseOrder(transaction, purchaseOrderId);
+      assertAllowedPurchaseOrderStatusTransition(order.status, decision);
+      await this.assertActiveActor(transaction, approverId);
+
+      const update = await transaction.purchaseOrder.updateMany({
+        where: { id: purchaseOrderId, status: order.status },
+        data: { status: decision },
+      });
+      this.assertSingleTransition(update.count);
+
+      // Approval history is append-only: every successful decision inserts a
+      // new event with the acting user and the database-generated timestamp.
+      await transaction.approval.create({
+        data: {
+          purchaseOrderId,
+          approverId,
+          status: decision,
+        },
+      });
+
+      const updated = await transaction.purchaseOrder.findUniqueOrThrow({
+        where: { id: purchaseOrderId },
+        include: purchaseOrderInclude,
+      });
+      return this.withCalculatedTotals(updated);
     });
   }
 
@@ -157,6 +357,65 @@ export class PurchaseOrdersService {
       WHERE id = ${purchaseRequisitionId}
       FOR UPDATE
     `;
+  }
+
+  private async lockPurchaseOrder(
+    transaction: PurchaseOrderTransaction,
+    purchaseOrderId: bigint,
+  ): Promise<{ id: bigint; status: string }> {
+    await transaction.$queryRaw`
+      SELECT id FROM purchase_orders WHERE id = ${purchaseOrderId} FOR UPDATE
+    `;
+    const order = await transaction.purchaseOrder.findUnique({
+      where: { id: purchaseOrderId },
+      select: { id: true, status: true },
+    });
+    if (!order) {
+      throw new NotFoundException("Purchase order not found");
+    }
+    return order;
+  }
+
+  private async assertActiveActor(
+    transaction: PurchaseOrderTransaction,
+    actorId: bigint,
+  ): Promise<void> {
+    const actor = await transaction.user.findUnique({
+      where: { id: actorId },
+      select: { id: true, isActive: true },
+    });
+    if (!actor || !actor.isActive) {
+      throw new NotFoundException("Active actor not found");
+    }
+  }
+
+  private assertSingleTransition(updatedCount: number): void {
+    if (updatedCount !== 1) {
+      throw new ConflictException(
+        "The purchase order changed while the operation was being processed",
+      );
+    }
+  }
+
+  private async lockSupplierProductOffers(
+    transaction: PurchaseOrderTransaction,
+    supplierId: bigint,
+    productIds: bigint[],
+  ): Promise<void> {
+    // Lock offers in a stable order so a concurrent price/SKU update cannot
+    // change the selected commercial terms while this order is being built.
+    const uniqueProductIds = [...new Set(productIds)].sort((a, b) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
+    for (const productId of uniqueProductIds) {
+      await transaction.$queryRaw`
+        SELECT supplier_id, product_id
+        FROM supplier_products
+        WHERE supplier_id = ${supplierId}
+          AND product_id = ${productId}
+        FOR UPDATE
+      `;
+    }
   }
 
   private async lockAndVerifyActiveProducts(
@@ -181,6 +440,23 @@ export class PurchaseOrdersService {
         "One or more requested products are missing or inactive",
       );
     }
+  }
+
+  private withCalculatedTotals<T extends OrderForTotals>(order: T) {
+    let orderTotal = new Prisma.Decimal(0);
+    const items = order.items.map((item) => {
+      const lineTotal = new Prisma.Decimal(item.unitPrice.toString()).mul(
+        item.quantity,
+      );
+      orderTotal = orderTotal.plus(lineTotal);
+      return { ...item, lineTotal: lineTotal.toFixed(2) };
+    });
+
+    return {
+      ...order,
+      items,
+      totalAmount: orderTotal.toFixed(2),
+    };
   }
 
   private validateItems(items: unknown): PurchaseOrderLineInput[] {

@@ -4,7 +4,7 @@
 
 This note documents the relational design used by the SQL practice schema in
 `database/sql-practice/`. It covers the core entities and the procurement
-workflow tables created through D20:
+workflow tables represented in the SQL practice schema:
 
 - `users`, `suppliers`, `categories`, and `products`
 - `supplier_products`
@@ -132,13 +132,10 @@ The three columns may contain the same number at a particular moment, but they
 represent different business facts and are not interchangeable. A later
 supplier price update must not rewrite the price of an existing purchase
 order. The application should populate the order-line snapshot from the
-selected supplier offer at order creation and treat it as fixed after the
-order is issued, with any later amendment handled through an explicit,
-auditable workflow.
-
-The current SQL schema stores the snapshot value but does not itself prohibit
-an authorized SQL update to it. Immutability after issue is therefore a
-business/application rule to enforce and test in the API.
+selected supplier offer at order creation. The purchase-order immutability migration makes purchase-order
+items append-only: inserts are allowed only while the parent order is a draft,
+and updates/deletes are rejected at the database layer. Correct an order by
+cancelling it where the lifecycle permits and creating a replacement.
 
 ### Similar values with different meanings
 

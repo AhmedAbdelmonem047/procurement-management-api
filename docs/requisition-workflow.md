@@ -8,14 +8,14 @@ is maintained.
 
 `RequisitionsService` exposes the following operations:
 
-| Method                                           | Behavior                                                                                       |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `createDraft(requesterId)`                       | Creates an empty draft for an active requester.                                                |
-| `create(requesterId, dto)`                       | Preserves the D29-T1 one-call operation that creates a draft and its initial items atomically. |
-| `addItem(requisitionId, requesterId, dto)`       | Adds one active product to an owned draft.                                                     |
-| `removeItem(requisitionId, itemId, requesterId)` | Removes a line from an owned draft.                                                            |
-| `submit(requisitionId, requesterId)`             | Submits an owned draft after checking its lines and products.                                  |
-| `cancel(requisitionId, requesterId)`             | Cancels an owned draft or submitted requisition.                                               |
+| Method                                           | Behavior                                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `createDraft(requesterId)`                       | Creates an empty draft for an active requester.                                                              |
+| `create(requesterId, dto)`                       | Preserves the one-call requisition creation operation that creates a draft and its initial items atomically. |
+| `addItem(requisitionId, requesterId, dto)`       | Adds one active product to an owned draft.                                                                   |
+| `removeItem(requisitionId, itemId, requesterId)` | Removes a line from an owned draft.                                                                          |
+| `submit(requisitionId, requesterId)`             | Submits an owned draft after checking its lines and products.                                                |
+| `cancel(requisitionId, requesterId)`             | Cancels an owned draft or submitted requisition.                                                             |
 
 ## Status transitions
 

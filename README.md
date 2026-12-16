@@ -1,8 +1,8 @@
 # Procurement Management API
 
-A backend API for an organization's procurement operations. The planned workflow covers supplier and product management, purchase requisitions, purchase orders, approvals, goods receipt, inventory movements, and audit history.
+A backend API for an organization's procurement operations. The API supports supplier and catalogue management and procurement workflows, with the broader domain model also covering goods receipt, inventory movements, and audit history.
 
-> **Current status (D27-T3 / D27-T4 authorization foundation):** Authentication supports registration, scrypt password hashing, login, refresh-token rotation, replay detection, and logout. Global JWT, role, and permission guards protect routes by default. `GET /users/me` exposes the authenticated principal for verification. The seeded supplier, catalogue, requisition, and purchase-order permission policy is documented in `docs/authorization.md`. Supplier, product, and procurement modules do not yet contain controllers or resource routes; those route policies are ready to apply as the controllers are introduced.
+> **Current status:** Authentication and authorization, supplier and catalogue APIs, requisition service operations, and the purchase-order creation and approval workflow are implemented. Global JWT, role, and permission guards protect business routes. Purchase orders can only be created from approved requisitions; order-line references and price snapshots are protected by database constraints, totals are calculated by the server, and approval/cancellation actions are audited.
 
 ## Technology stack
 
@@ -98,10 +98,12 @@ The API listens on `http://localhost:3000` by default. Change `PORT` in `.env` i
 npm run typecheck
 npm run build
 npm run test:auth
-npm run test:d28
+npm run test:supplier-catalog
+npm run test:procurement
+npm run test:purchase-orders
 ```
 
-The build and test scripts generate Prisma Client before running. `test:auth` covers authentication and authorization foundations; `test:d28` covers supplier/catalogue service behavior, HTTP authorization for the D28 routes, and the generated Swagger examples.
+The build and test scripts generate Prisma Client before running. `test:auth` covers authentication and authorization; `test:supplier-catalog` covers supplier and catalogue services, HTTP authorization, and Swagger examples; `test:procurement` runs the requisition and purchase-order regression suites; and `test:purchase-orders` runs the focused purchase-order, authorization, and lifecycle-transition suites.
 
 ## Authentication and authorization
 
@@ -171,3 +173,19 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - Do not edit an already-applied Prisma migration. Represent subsequent schema changes with new migrations.
 - Keep the application modular, but do not introduce microservices or infrastructure without a demonstrated requirement.
 - Add business behavior, DTOs, and tests within the relevant module as the project roadmap progresses.
+
+## Purchase-order workflow
+
+- Create a draft order from an **approved** requisition: `POST /purchase-requisitions/:requisitionId/purchase-orders` (`purchase_orders.manage`).
+- Submit a draft for approval: `POST /purchase-orders/:purchaseOrderId/submit-for-approval` (`purchase_orders.manage`).
+- Approve or reject a pending order: `POST /purchase-orders/:purchaseOrderId/approve` or `/reject` (`purchase_orders.approve`).
+- Cancel an order before issue: `POST /purchase-orders/:purchaseOrderId/cancel` (`purchase_orders.manage`).
+
+Order lines preserve the supplier/product/requisition references, ordered
+quantity, and supplier-offer unit-price snapshot. A PostgreSQL trigger rejects
+line updates and deletes. The response includes server-calculated `lineTotal`
+values and `totalAmount`; clients cannot provide prices or totals. See
+[purchase-order validation](docs/purchase-order-validation.md) for quantity
+reservation, approval, and audit rules.
+
+Run `npm run test:purchase-orders` for the focused purchase-order creation, server-side calculation, lifecycle, immutability-migration, and HTTP authorization tests. Run `npm run test:procurement` to include requisition regression coverage as well.

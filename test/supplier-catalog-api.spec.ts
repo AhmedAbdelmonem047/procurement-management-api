@@ -21,9 +21,10 @@ import { CategoriesService } from "../src/modules/products/categories.service.js
 import { ProductsService } from "../src/modules/products/products.service.js";
 
 const config = {
-  JWT_ACCESS_SECRET: "access-secret-for-d28-http-tests-at-least-32-characters",
+  JWT_ACCESS_SECRET:
+    "access-secret-for-supplier-catalog-http-tests-at-least-32-characters",
   JWT_REFRESH_SECRET:
-    "refresh-secret-for-d28-http-tests-at-least-32-characters",
+    "refresh-secret-for-supplier-catalog-http-tests-at-least-32-characters",
   JWT_ACCESS_TTL_SECONDS: 900,
   JWT_REFRESH_TTL_SECONDS: 604_800,
 };
@@ -228,7 +229,7 @@ Inject(SupplierProductsService)(SupplierProductsController, undefined, 0);
 Inject(CategoriesService)(CategoriesController, undefined, 0);
 Inject(ProductsService)(ProductsController, undefined, 0);
 
-class D28ApiTestModule {}
+class SupplierCatalogApiTestModule {}
 Module({
   controllers: [
     SuppliersController,
@@ -274,7 +275,7 @@ Module({
       inject: [Reflector],
     },
   ],
-})(D28ApiTestModule);
+})(SupplierCatalogApiTestModule);
 
 let app: INestApplication;
 let baseUrl: string;
@@ -318,7 +319,7 @@ async function send(
   return { status: response.status, body: parsed };
 }
 
-describe("D28 suppliers and catalog API authorization", () => {
+describe("Supplier and catalogue API authorization", () => {
   before(async () => {
     const configService = {
       getOrThrow<T>(key: string): T {
@@ -326,12 +327,14 @@ describe("D28 suppliers and catalog API authorization", () => {
       },
     };
     jwt = new JwtTokenService(configService as unknown as ConfigService);
-    app = await NestFactory.create(D28ApiTestModule, { logger: false });
+    app = await NestFactory.create(SupplierCatalogApiTestModule, {
+      logger: false,
+    });
     await app.listen(0, "127.0.0.1");
     baseUrl = await app.getUrl();
 
     const swaggerConfig = new DocumentBuilder()
-      .setTitle("D28 API test")
+      .setTitle("Supplier and catalogue API test")
       .setVersion("0.1.0")
       .addBearerAuth()
       .build();
@@ -345,7 +348,7 @@ describe("D28 suppliers and catalog API authorization", () => {
     await app?.close();
   });
 
-  test("all D28 endpoints require an access token", async () => {
+  test("all supplier and catalogue endpoints require an access token", async () => {
     const responses = await Promise.all([
       send("GET", "/suppliers"),
       send("GET", "/categories"),

@@ -69,6 +69,14 @@ The supplier and catalogue modules now enforce the resource policies above:
 
 The suppliers, products, categories, and supplier-offer endpoints are described in [the supplier and catalogue API guide](catalog-api.md). `GET /users/me` remains the protected endpoint for verifying the current user's effective grants.
 
-## D28 authorization verification
+## Supplier and catalogue authorization verification
 
-Run `npm run test:d28` to execute the D28 unit and HTTP suites. The HTTP suite instantiates the real supplier, contact, category, product, and supplier-offer controllers with the production JWT/role/permission guards. It checks unauthenticated access, the separation between read and manage grants, and that permissions from inactive roles are ignored. The service suite separately tests the business invariants behind those routes.
+Run `npm run test:supplier-catalog` to execute the supplier and catalogue unit and HTTP suites. The HTTP suite instantiates the real supplier, contact, category, product, and supplier-offer controllers with the production JWT/role/permission guards. It checks unauthenticated access, the separation between read and manage grants, and that permissions from inactive roles are ignored. The service suite separately tests the business invariants behind those routes.
+
+## Purchase-order operations
+
+- `purchase_orders.manage` protects creation from an approved requisition, submission for approval, and cancellation.
+- `purchase_orders.approve` protects approval and rejection.
+- Approval/rejection identity is taken from `@CurrentUser()` and persisted as `approver_id`; the decision timestamp is database-generated. Cancellation records its authenticated actor in `audit_logs`.
+
+The purchase-order controller and approval-authorization HTTP tests are part of the purchase-order workflow.
