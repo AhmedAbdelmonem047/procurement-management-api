@@ -2,7 +2,7 @@
 
 A backend API for an organization's procurement operations. The API supports supplier and catalogue management and procurement workflows, with the broader domain model also covering goods receipt, inventory movements, and audit history.
 
-> **Current status:** Authentication and authorization, supplier and catalogue APIs, requisition service operations, and the purchase-order creation and approval workflow are implemented. Global JWT, role, and permission guards protect business routes. Purchase orders can only be created from approved requisitions; order-line references and price snapshots are protected by database constraints, totals are calculated by the server, and approval/cancellation actions are audited.
+> **Current status:** Authentication and authorization, supplier and catalogue APIs, requisition and purchase-order workflows, and atomic goods-receipt/inventory posting are implemented. Global JWT, role, and permission guards protect business routes. Purchase orders can only be created from approved requisitions; order-line references and price snapshots are protected by database constraints, totals are calculated by the server, and approval/cancellation/receiving actions are audited.
 
 ## Technology stack
 
@@ -11,6 +11,7 @@ A backend API for an organization's procurement operations. The API supports sup
 - **Database:** PostgreSQL
 - **Data access:** Prisma 7 with the PostgreSQL driver adapter (`@prisma/adapter-pg`)
 - **Configuration:** `@nestjs/config` with Zod-based environment validation
+- **Caching:** Redis cache-aside for product/category list and detail reads (optional `REDIS_URL`)
 - **Authentication:** Node.js `crypto` (`scrypt` password hashing and HMAC-SHA-256 JWT signing)
 - **Request validation:** `class-validator`, `class-transformer`, and a global NestJS `ValidationPipe`
 - **API documentation:** Swagger/OpenAPI through `@nestjs/swagger`
@@ -19,19 +20,19 @@ A backend API for an organization's procurement operations. The API supports sup
 
 The backend uses a **modular monolith**. Business capabilities are separated into NestJS modules within one deployable application; they are not independent microservices.
 
-| Module        | Responsibility                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------------- |
-| `auth`        | Registration, password hashing, JWT issuance, refresh rotation/replay detection, and session revocation |
-| `users`       | User accounts and user-facing operations                                                                |
-| `suppliers`   | Supplier records and contacts                                                                           |
-| `products`    | Product catalog and categories                                                                          |
-| `procurement` | Requisitions, purchase orders, and approval workflows                                                   |
-| `inventory`   | Goods receipt, stock balances, and inventory movements                                                  |
-| `audit`       | Audit history for important business actions                                                            |
-| `common`      | Cross-cutting concerns shared between modules                                                           |
-| `health`      | Process liveness and database readiness endpoints                                                       |
-| `prisma`      | Shared Prisma Client service and database access                                                        |
-| `config`      | Environment parsing and validation                                                                      |
+| Module        | Responsibility                                                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `auth`        | Registration, password hashing, JWT issuance, refresh rotation/replay detection, and session revocation  |
+| `users`       | User accounts and user-facing operations                                                                 |
+| `suppliers`   | Supplier records and contacts                                                                            |
+| `products`    | Product catalog and categories                                                                           |
+| `procurement` | Requisitions, purchase orders, and approval workflows                                                    |
+| `inventory`   | Goods receipts, stock balances, and inventory movements; receipt posting is transactional and idempotent |
+| `audit`       | Audit history for important business actions                                                             |
+| `common`      | Cross-cutting concerns shared between modules                                                            |
+| `health`      | Process liveness and database readiness endpoints                                                        |
+| `prisma`      | Shared Prisma Client service and database access                                                         |
+| `config`      | Environment parsing and validation                                                                       |
 
 The domain modules are kept separate for maintainability, but they run in the same NestJS application and share the PostgreSQL database through Prisma. Microservices, message brokers, and distributed deployment are deliberately out of scope at this stage.
 
@@ -43,6 +44,7 @@ The domain modules are kept separate for maintainability, but they run in the sa
 - npm.
 - A running PostgreSQL instance.
 - A local database named `procurement_db`.
+- Optional Redis instance for catalogue cache-aside behavior. Without Redis, catalogue reads bypass the cache.
 
 ### 1. Get the project and install dependencies
 
@@ -62,19 +64,22 @@ Create your local environment file from the committed example:
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and replace `CHANGE_ME` in `DATABASE_URL` with the password for your local PostgreSQL user. Generate independent values for `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` using the command shown in `.env.example`. Keep `.env` local; it is ignored by Git. Never put real credentials or signing secrets in source code or commit them.
+Edit `.env` and replace `CHANGE_ME` in `DATABASE_URL` with the password for your local PostgreSQL user. Generate independent values for `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` using the command shown in `.env.example`. Start Redis locally or remove/comment out `REDIS_URL` when you do not want to run Redis. Keep `.env` local; it is ignored by Git. Never put real credentials or signing secrets in source code or commit them.
 
 The application currently validates these variables:
 
-| Variable                  | Purpose                                                                          | Example/default                                                               |
-| ------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `NODE_ENV`                | Runtime environment; accepted values are `development`, `test`, and `production` | `development`                                                                 |
-| `PORT`                    | HTTP port; must be an integer from 1 to 65535                                    | `3000`                                                                        |
-| `DATABASE_URL`            | PostgreSQL connection URL                                                        | `postgresql://postgres:CHANGE_ME@localhost:5432/procurement_db?schema=public` |
-| `JWT_ACCESS_SECRET`       | Unique secret for signing access tokens (minimum 32 characters)                  | Generate a random 48-byte value                                               |
-| `JWT_REFRESH_SECRET`      | Different unique secret for signing refresh tokens (minimum 32 characters)       | Generate another random 48-byte value                                         |
-| `JWT_ACCESS_TTL_SECONDS`  | Access-token lifetime in seconds (60–3600)                                       | `900` (15 minutes)                                                            |
-| `JWT_REFRESH_TTL_SECONDS` | Refresh-token lifetime in seconds (300–2592000)                                  | `604800` (7 days)                                                             |
+| Variable                                       | Purpose                                                                  | Example/default                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `NODE_ENV`                                     | Runtime environment: `development`, `test`, or `production`              | `development`                                                                 |
+| `PORT`                                         | HTTP port, integer from 1 to 65535                                       | `3000`                                                                        |
+| `REDIS_URL`                                    | Optional Redis URL for catalogue caching (`redis://` or `rediss://`)     | `redis://localhost:6379/0`                                                    |
+| `GOODS_RECEIPT_OVER_RECEIPT_TOLERANCE_PERCENT` | Cumulative delivered-quantity tolerance above the ordered amount (0–100) | `0` (strict ordered quantity)                                                 |
+| `IDEMPOTENCY_KEY_TTL_SECONDS`                  | Completed receipt-key retention window (60–2592000 seconds)              | `86400` (24 hours)                                                            |
+| `DATABASE_URL`                                 | PostgreSQL connection URL                                                | `postgresql://postgres:CHANGE_ME@localhost:5432/procurement_db?schema=public` |
+| `JWT_ACCESS_SECRET`                            | Unique access-token signing secret, at least 32 characters               | Generate a random 48-byte value                                               |
+| `JWT_REFRESH_SECRET`                           | Different refresh-token signing secret, at least 32 characters           | Generate another random 48-byte value                                         |
+| `JWT_ACCESS_TTL_SECONDS`                       | Access-token lifetime in seconds (60–3600)                               | `900` (15 minutes)                                                            |
+| `JWT_REFRESH_TTL_SECONDS`                      | Refresh-token lifetime in seconds (300–2592000)                          | `604800` (7 days)                                                             |
 
 ### 3. Generate Prisma Client
 
@@ -101,9 +106,10 @@ npm run test:auth
 npm run test:supplier-catalog
 npm run test:procurement
 npm run test:purchase-orders
+npm run test:inventory
 ```
 
-The build and test scripts generate Prisma Client before running. `test:auth` covers authentication and authorization; `test:supplier-catalog` covers supplier and catalogue services, HTTP authorization, and Swagger examples; `test:procurement` runs the requisition and purchase-order regression suites; and `test:purchase-orders` runs the focused purchase-order, authorization, and lifecycle-transition suites.
+The build and test scripts generate Prisma Client before running. `test:auth` covers authentication and authorization; `test:supplier-catalog` covers supplier and catalogue services, HTTP authorization, and Swagger examples; `test:procurement` runs the requisition and purchase-order regression suites; `test:purchase-orders` runs the focused purchase-order, authorization, and lifecycle-transition suites; and `test:inventory` covers receipt posting/idempotency rollback behavior and catalogue cache-aside behavior.
 
 ## Authentication and authorization
 
@@ -131,7 +137,11 @@ The global guards require a Bearer access JWT on all matched routes unless they 
 
 ## Supplier and catalogue API
 
-The supplier and catalogue modules now expose protected CRUD-style endpoints for suppliers, supplier contacts, categories, products, and supplier-specific product offers. The endpoint matrix, filters, pagination format, archive rules, and error envelope are documented in [the supplier and catalogue API guide](docs/catalog-api.md). These routes use the existing `suppliers.*` and `catalog.*` RBAC permissions.
+The supplier and catalogue modules expose protected CRUD-style endpoints for suppliers, supplier contacts, categories, products, and supplier-specific product offers. The endpoint matrix, filters, pagination format, archive rules, and error envelope are documented in [the supplier and catalogue API guide](docs/catalog-api.md). These routes use the existing `suppliers.*` and `catalog.*` RBAC permissions. Product/category list and detail reads use an optional 60-second Redis cache; successful catalogue mutations invalidate the shared cache generation. See [Redis catalogue cache](docs/catalog-cache.md).
+
+## Goods receipt and inventory posting
+
+Warehouse users submit receipts through `POST /purchase-orders/:purchaseOrderId/goods-receipts` with a required `Idempotency-Key` header. Accepted and rejected quantities are validated cumulatively against purchase-order lines; only accepted quantities create inventory movements and increase stock. Receipt creation, items, movements, balances, purchase-order state, audit records, and the persisted idempotency response commit in one PostgreSQL transaction. The key is scoped to the authenticated receiver and purchase order, and a different payload under an unexpired key returns `409 Conflict`. See [goods receipt and inventory posting](docs/goods-receipt-workflow.md).
 
 ## API documentation and health checks
 
@@ -164,6 +174,8 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - [Prisma schema decisions](docs/prisma-schema-decisions.md)
 - [Procurement status transitions](docs/procurement-status-transitions.md)
 - [Purchase-order workflow, roles, segregation of duties, and audit events](docs/purchase-order-workflow.md)
+- [Goods receipt and inventory posting](docs/goods-receipt-workflow.md)
+- [Redis catalogue cache](docs/catalog-cache.md)
 - [Database migrations and deterministic seed](docs/database-migrations.md)
 - [Query performance notes](docs/query-performance.md)
 - [SQL practice guide](database/sql-practice/README.md)

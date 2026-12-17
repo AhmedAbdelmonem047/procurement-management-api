@@ -2,8 +2,10 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { CatalogCacheService } from "../../common/cache/catalog-cache.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import {
   getPaginationWindow,
@@ -18,7 +20,10 @@ import { ListSupplierContactsQueryDto } from "./dto/list-supplier-contacts-query
 
 @Injectable()
 export class SuppliersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: CatalogCacheService,
+  ) {}
 
   async create(dto: CreateSupplierDto) {
     if (
@@ -113,7 +118,7 @@ export class SuppliersService {
       );
     }
 
-    return this.prisma.$transaction(async (transaction) => {
+    const updated = await this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM suppliers WHERE id = ${id} FOR UPDATE`;
       const supplier = await transaction.supplier.findUnique({ where: { id } });
       if (!supplier || !supplier.isActive) {
@@ -131,10 +136,12 @@ export class SuppliersService {
         },
       });
     });
+    await this.cache?.invalidate();
+    return updated;
   }
 
   async deactivate(id: bigint) {
-    return this.prisma.$transaction(async (transaction) => {
+    const deactivated = await this.prisma.$transaction(async (transaction) => {
       // Use the same parent-row lock as offer/contact writes so no new
       // dependent record can be created concurrently with deactivation.
       await transaction.$queryRaw`SELECT id FROM suppliers WHERE id = ${id} FOR UPDATE`;
@@ -166,6 +173,8 @@ export class SuppliersService {
         },
       });
     });
+    await this.cache?.invalidate();
+    return deactivated;
   }
 
   async findContacts(supplierId: bigint, query: ListSupplierContactsQueryDto) {

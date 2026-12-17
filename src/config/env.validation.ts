@@ -6,6 +6,27 @@ const environmentSchema = z
       .enum(["development", "test", "production"])
       .default("development"),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    REDIS_URL: z
+      .string()
+      .url()
+      .refine(
+        (value) =>
+          value.startsWith("redis://") || value.startsWith("rediss://"),
+        "REDIS_URL must use the redis:// or rediss:// protocol",
+      )
+      .optional(),
+    GOODS_RECEIPT_OVER_RECEIPT_TOLERANCE_PERCENT: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(100)
+      .default(0),
+    IDEMPOTENCY_KEY_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(60)
+      .max(2_592_000)
+      .default(86_400),
     DATABASE_URL: z
       .string()
       .url()

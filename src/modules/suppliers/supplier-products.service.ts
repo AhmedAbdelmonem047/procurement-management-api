@@ -3,8 +3,10 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { CatalogCacheService } from "../../common/cache/catalog-cache.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import {
   getPaginationWindow,
@@ -16,12 +18,15 @@ import { ListSupplierProductsQueryDto } from "./dto/list-supplier-products-query
 
 @Injectable()
 export class SupplierProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: CatalogCacheService,
+  ) {}
 
   async create(supplierId: bigint, dto: CreateSupplierProductDto) {
     const productId = BigInt(dto.productId);
 
-    return this.prisma.$transaction(async (transaction) => {
+    const created = await this.prisma.$transaction(async (transaction) => {
       // Lock both parent rows so an offer cannot be added while either record
       // is being deactivated or archived. Lock order is always supplier, then product.
       await transaction.$queryRaw`SELECT id FROM suppliers WHERE id = ${supplierId} FOR UPDATE`;
@@ -57,6 +62,8 @@ export class SupplierProductsService {
         },
       });
     });
+    await this.cache?.invalidate();
+    return created;
   }
 
   async findAll(supplierId: bigint, query: ListSupplierProductsQueryDto) {
@@ -131,7 +138,7 @@ export class SupplierProductsService {
       );
     }
 
-    return this.prisma.$transaction(async (transaction) => {
+    const updated = await this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM suppliers WHERE id = ${supplierId} FOR UPDATE`;
       await transaction.$queryRaw`SELECT id FROM products WHERE id = ${productId} FOR UPDATE`;
       const [supplier, product] = await Promise.all([
@@ -164,6 +171,8 @@ export class SupplierProductsService {
         },
       });
     });
+    await this.cache?.invalidate();
+    return updated;
   }
 
   async remove(supplierId: bigint, productId: bigint) {
@@ -186,6 +195,7 @@ export class SupplierProductsService {
     }
 
     await this.prisma.supplierProduct.delete({ where: { id: offer.id } });
+    await this.cache?.invalidate();
     return { deleted: true, supplierId, productId };
   }
 

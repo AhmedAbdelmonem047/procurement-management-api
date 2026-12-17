@@ -35,7 +35,13 @@
     "test:procurement": "tsx --test test/procurement-requisitions.spec.ts test/procurement-purchase-orders.spec.ts test/procurement-purchase-order-api.spec.ts test/procurement-status-transitions.spec.ts",
     "test:purchase-orders": "tsx --test test/procurement-purchase-orders.spec.ts test/procurement-purchase-order-api.spec.ts test/procurement-status-transitions.spec.ts",
     "pretest:procurement": "npm run prisma:generate",
-    "pretest:purchase-orders": "npm run prisma:generate"
+    "pretest:purchase-orders": "npm run prisma:generate",
+    "test:goods-receipts": "tsx --test test/goods-receipts.spec.ts test/goods-receipts-api.spec.ts",
+    "pretest:goods-receipts": "npm run prisma:generate",
+    "test:catalog-cache": "tsx --test test/catalog-cache.spec.ts",
+    "pretest:catalog-cache": "npm run prisma:generate",
+    "test:inventory": "tsx --test test/goods-receipts.spec.ts test/goods-receipts-api.spec.ts test/catalog-cache.spec.ts",
+    "pretest:inventory": "npm run prisma:generate"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

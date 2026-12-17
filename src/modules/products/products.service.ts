@@ -2,8 +2,10 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service.js";
+import { CatalogCacheService } from "../../common/cache/catalog-cache.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import {
   getPaginationWindow,
@@ -15,12 +17,15 @@ import { ListProductsQueryDto } from "./dto/list-products-query.dto.js";
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: CatalogCacheService,
+  ) {}
 
   async create(dto: CreateProductDto) {
     const categoryId = BigInt(dto.categoryId);
 
-    return this.prisma.$transaction(async (transaction) => {
+    const created = await this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM categories WHERE id = ${categoryId} FOR UPDATE`;
       const category = await transaction.category.findUnique({
         where: { id: categoryId },
@@ -40,9 +45,19 @@ export class ProductsService {
         include: { category: true },
       });
     });
+    await this.cache?.invalidate();
+    return created;
   }
 
   async findAll(query: ListProductsQueryDto) {
+    return this.cache
+      ? this.cache.remember("products:list", query, () =>
+          this.findAllUncached(query),
+        )
+      : this.findAllUncached(query);
+  }
+
+  private async findAllUncached(query: ListProductsQueryDto) {
     const window = getPaginationWindow(query);
     const sortBy = query.sortBy ?? "name";
     const search = query.search?.trim();
@@ -84,6 +99,14 @@ export class ProductsService {
   }
 
   async findOne(id: bigint) {
+    return this.cache
+      ? this.cache.remember("products:detail", id.toString(), () =>
+          this.findOneUncached(id),
+        )
+      : this.findOneUncached(id);
+  }
+
+  private async findOneUncached(id: bigint) {
     const product = await this.prisma.product.findUnique({
       where: { id },
       include: {
@@ -112,7 +135,7 @@ export class ProductsService {
       );
     }
 
-    return this.prisma.$transaction(async (transaction) => {
+    const updated = await this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM products WHERE id = ${id} FOR UPDATE`;
       const product = await transaction.product.findUnique({ where: { id } });
       if (!product || !product.isActive) {
@@ -142,10 +165,12 @@ export class ProductsService {
         include: { category: true },
       });
     });
+    await this.cache?.invalidate();
+    return updated;
   }
 
   async archive(id: bigint) {
-    return this.prisma.$transaction(async (transaction) => {
+    const archived = await this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM products WHERE id = ${id} FOR UPDATE`;
       const product = await transaction.product.findUnique({ where: { id } });
       if (!product) {
@@ -183,5 +208,7 @@ export class ProductsService {
         },
       });
     });
+    await this.cache?.invalidate();
+    return archived;
   }
 }
