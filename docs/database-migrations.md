@@ -11,11 +11,15 @@ migration has been applied.
 ## Seed scope
 
 `prisma/seed.ts` inserts the baseline RBAC roles, permission codes, and
-role-permission grants. It is safe to run repeatedly: it uses natural-key
-upserts and does not delete custom records. It deliberately creates no users,
-passwords, refresh tokens, suppliers, or product fixtures. Create real user
-accounts through the authentication workflow rather than committing a default
-credential.
+role-permission grants. It is safe to run repeatedly and applies the role
+migration plus the canonical role-permission baseline in a single transaction.
+Assignments from the previous
+`requester`, `procurement_manager`, and `catalog_manager` roles are moved to
+`buyer`; `receiver` assignments move to `warehouse`. Grants on the four
+canonical roles are replaced with the exact baseline matrix; unrelated custom
+roles are left untouched. It deliberately creates no users, passwords, refresh
+tokens, suppliers, or product fixtures. Create real user accounts through
+the authentication workflow rather than committing a default credential.
 
 Prisma ORM 7 runs the seed only when `prisma db seed` is invoked explicitly;
 `migrate dev` and `migrate reset` do not trigger it automatically.

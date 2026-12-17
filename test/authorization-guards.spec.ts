@@ -72,7 +72,7 @@ const activeDatabaseUser = {
   userRoles: [
     {
       role: {
-        name: "requester",
+        name: "buyer",
         rolePermissions: [
           { permission: { code: "catalog.read" } },
           { permission: { code: "requisitions.create" } },
@@ -115,7 +115,7 @@ function createRequest(authorization?: string): TestRequest {
 const requester: AuthenticatedPrincipal = {
   id: "42",
   email: "buyer@example.com",
-  roles: ["requester"],
+  roles: ["buyer"],
   permissions: [
     "catalog.read",
     "requisitions.create",
@@ -188,14 +188,14 @@ test("JWT guard rejects deleted or inactive accounts and skips public routes", a
 });
 
 test("roles guard accepts any configured role and rejects users outside the allowed set", () => {
-  const reflector = createReflector({ [ROLES_KEY]: ["admin", "requester"] });
+  const reflector = createReflector({ [ROLES_KEY]: ["admin", "buyer"] });
   const guard = new RolesGuard(reflector as never);
   assert.equal(
     guard.canActivate(createContext({ ...createRequest(), user: requester })),
     true,
   );
 
-  const receiver = { ...requester, roles: ["receiver"] };
+  const receiver = { ...requester, roles: ["warehouse"] };
   assert.throws(
     () =>
       guard.canActivate(createContext({ ...createRequest(), user: receiver })),

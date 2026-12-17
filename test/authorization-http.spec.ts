@@ -76,8 +76,8 @@ function user(
 const databaseUsers = new Map<bigint, DatabaseUser>([
   [
     42n,
-    user(42n, "requester@database.example", [
-      role("requester", [
+    user(42n, "buyer@database.example", [
+      role("buyer", [
         "catalog.read",
         "requisitions.create",
         "requisitions.read.own",
@@ -107,15 +107,13 @@ const databaseUsers = new Map<bigint, DatabaseUser>([
   ],
   [
     44n,
-    user(44n, "limited@database.example", [
-      role("requester", ["catalog.read"]),
-    ]),
+    user(44n, "limited@database.example", [role("buyer", ["catalog.read"])]),
   ],
   [
     45n,
     user(45n, "multi-role@database.example", [
-      role("requester", ["catalog.read", "requisitions.create"]),
-      role("catalog_manager", ["catalog.read", "catalog.manage"]),
+      role("buyer", ["catalog.read", "requisitions.create", "catalog.manage"]),
+      role("approver", ["purchase_orders.approve"]),
       role("obsolete_role", ["suppliers.manage"], false),
     ]),
   ],
@@ -426,8 +424,8 @@ describe("Authentication and authorization HTTP integration", () => {
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, {
       id: "42",
-      email: "requester@database.example",
-      roles: ["requester"],
+      email: "buyer@database.example",
+      roles: ["buyer"],
       permissions: [
         "catalog.read",
         "requisitions.create",
@@ -523,8 +521,8 @@ describe("Authentication and authorization HTTP integration", () => {
     try {
       databaseUsers.set(
         42n,
-        user(42n, "requester@database.example", [
-          role("requester", ["suppliers.manage"]),
+        user(42n, "buyer@database.example", [
+          role("buyer", ["suppliers.manage"]),
         ]),
       );
 
@@ -536,9 +534,7 @@ describe("Authentication and authorization HTTP integration", () => {
 
       databaseUsers.set(
         42n,
-        user(42n, "requester@database.example", [
-          role("requester", ["catalog.read"]),
-        ]),
+        user(42n, "buyer@database.example", [role("buyer", ["catalog.read"])]),
       );
       const afterRevocation = await sendGet(
         "/test-authz/supplier-management",
@@ -549,8 +545,8 @@ describe("Authentication and authorization HTTP integration", () => {
       // Restore the fixture so the test leaves no state for following tests.
       databaseUsers.set(
         42n,
-        user(42n, "requester@database.example", [
-          role("requester", [
+        user(42n, "buyer@database.example", [
+          role("buyer", [
             "catalog.read",
             "requisitions.create",
             "requisitions.read.own",
@@ -567,8 +563,13 @@ describe("Authentication and authorization HTTP integration", () => {
     assert.deepEqual(response.body, {
       id: "45",
       email: "multi-role@database.example",
-      roles: ["requester", "catalog_manager"],
-      permissions: ["catalog.read", "requisitions.create", "catalog.manage"],
+      roles: ["buyer", "approver"],
+      permissions: [
+        "catalog.read",
+        "requisitions.create",
+        "catalog.manage",
+        "purchase_orders.approve",
+      ],
     });
     assert.equal(
       (response.body as AuthenticatedPrincipal).permissions.includes(

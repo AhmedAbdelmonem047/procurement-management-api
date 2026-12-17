@@ -163,6 +163,7 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - [Normalization decisions](docs/normalization-decisions.md)
 - [Prisma schema decisions](docs/prisma-schema-decisions.md)
 - [Procurement status transitions](docs/procurement-status-transitions.md)
+- [Purchase-order workflow, roles, segregation of duties, and audit events](docs/purchase-order-workflow.md)
 - [Database migrations and deterministic seed](docs/database-migrations.md)
 - [Query performance notes](docs/query-performance.md)
 - [SQL practice guide](database/sql-practice/README.md)
@@ -182,10 +183,13 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - Cancel an order before issue: `POST /purchase-orders/:purchaseOrderId/cancel` (`purchase_orders.manage`).
 
 Order lines preserve the supplier/product/requisition references, ordered
-quantity, and supplier-offer unit-price snapshot. A PostgreSQL trigger rejects
-line updates and deletes. The response includes server-calculated `lineTotal`
-values and `totalAmount`; clients cannot provide prices or totals. See
-[purchase-order validation](docs/purchase-order-validation.md) for quantity
-reservation, approval, and audit rules.
+quantity, and supplier-offer unit-price snapshot. The authenticated buyer or
+admin is recorded as the order creator, and creators cannot approve their own
+orders. A
+PostgreSQL trigger rejects line updates and deletes. The response includes
+server-calculated `lineTotal` values and `totalAmount`; clients cannot provide
+prices or totals. See [purchase-order validation](docs/purchase-order-validation.md)
+and [the purchase-order workflow guide](docs/purchase-order-workflow.md) for
+quantity reservation, role boundaries, state transitions, and audit rules.
 
 Run `npm run test:purchase-orders` for the focused purchase-order creation, server-side calculation, lifecycle, immutability-migration, and HTTP authorization tests. Run `npm run test:procurement` to include requisition regression coverage as well.

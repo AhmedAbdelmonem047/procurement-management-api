@@ -31,6 +31,7 @@ model User {
   userRoles             UserRole[]
   refreshSessions       RefreshSession[]
   requestedRequisitions PurchaseRequisition[] @relation("RequisitionRequester")
+  createdPurchaseOrders PurchaseOrder[]       @relation("PurchaseOrderCreator")
   approvalDecisions     Approval[]            @relation("ApprovalApprover")
   receivedGoods         GoodsReceipt[]        @relation("GoodsReceiptReceiver")
   inventoryMovements    InventoryMovement[]   @relation("InventoryMovementActor")
@@ -245,12 +246,14 @@ model PurchaseOrder {
   id                    BigInt   @id(map: "pk_purchase_orders") @default(autoincrement()) @db.BigInt
   purchaseRequisitionId BigInt   @map("purchase_requisition_id") @db.BigInt
   supplierId            BigInt   @map("supplier_id") @db.BigInt
+  createdById           BigInt?  @map("created_by_id") @db.BigInt
   status                String   @default("draft") @db.VarChar(24)
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   purchaseRequisition PurchaseRequisition @relation(fields: [purchaseRequisitionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   supplier            Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdBy           User?               @relation("PurchaseOrderCreator", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_purchase_orders_created_by_user")
   items               PurchaseOrderItem[]
   approvals           Approval[]
   goodsReceipts       GoodsReceipt[]
@@ -260,6 +263,7 @@ model PurchaseOrder {
   @@unique([id, purchaseRequisitionId, supplierId], map: "uq_purchase_orders_id_requisition_supplier")
   @@index([purchaseRequisitionId], map: "idx_purchase_orders_requisition_id")
   @@index([supplierId], map: "idx_purchase_orders_supplier_id")
+  @@index([createdById], map: "idx_purchase_orders_created_by_id")
   @@index([status], map: "idx_purchase_orders_status")
   @@map("purchase_orders")
 }

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
@@ -39,6 +40,7 @@ function createServiceHarness(options?: {
       : {
           id: 77n,
           status: "pending_approval",
+          createdById: 60n,
           items: [
             { id: 1n, productId: 12n, quantity: 25, unitPrice: "125.50" },
           ],
@@ -126,9 +128,9 @@ function createServiceHarness(options?: {
       findUniqueOrThrow: async () => currentOrder,
     },
     user: {
-      findUnique: async () =>
+      findUnique: async ({ where }: { where: { id: bigint } }) =>
         options?.actor === undefined
-          ? { id: 50n, isActive: true }
+          ? { id: where.id, isActive: true }
           : options.actor,
     },
     approval: {
@@ -293,11 +295,13 @@ test("creation requires an approved requisition and copies its references and se
   const result = (await harness.service.createFromApprovedRequisition(
     22n,
     dto,
+    50n,
   )) as Record<string, any>;
 
   assert.deepEqual(harness.getCreateArgs()?.data, {
     purchaseRequisition: { connect: { id: 22n } },
     supplier: { connect: { id: 3n } },
+    createdBy: { connect: { id: 50n } },
     items: {
       create: [
         {
@@ -340,6 +344,19 @@ test("creation requires an approved requisition and copies its references and se
     },
   });
   assert.equal(result.status, "draft");
+  assert.deepEqual(harness.getAuditArgs()?.data, {
+    actorId: 50n,
+    action: "purchase_order.created",
+    entityType: "purchase_order",
+    entityId: "77",
+    newValues: {
+      status: "draft",
+      purchaseRequisitionId: "22",
+      supplierId: "3",
+      createdById: "50",
+    },
+  });
+  assert.equal("createdAt" in (harness.getAuditArgs()?.data ?? {}), false);
   assert.equal(result.items[0].lineTotal, "2510.00");
   assert.equal(result.items[1].lineTotal, "15.60");
   assert.equal(result.totalAmount, "2525.60");
@@ -358,7 +375,7 @@ test("creation requires an approved requisition and copies its references and se
 test("creation rejects missing requisitions and every source status other than approved", async () => {
   const missing = createServiceHarness({ requisition: null });
   await assert.rejects(
-    missing.service.createFromApprovedRequisition(22n, validDto),
+    missing.service.createFromApprovedRequisition(22n, validDto, 50n),
     NotFoundException,
   );
 
@@ -371,7 +388,7 @@ test("creation rejects missing requisitions and every source status other than a
       },
     });
     await assert.rejects(
-      harness.service.createFromApprovedRequisition(22n, validDto),
+      harness.service.createFromApprovedRequisition(22n, validDto, 50n),
       BadRequestException,
     );
     assert.equal(harness.getCreateArgs(), undefined);
@@ -383,7 +400,7 @@ test("creation rejects an empty approved requisition", async () => {
     requisition: { id: 22n, status: "approved", items: [] },
   });
   await assert.rejects(
-    harness.service.createFromApprovedRequisition(22n, validDto),
+    harness.service.createFromApprovedRequisition(22n, validDto, 50n),
     BadRequestException,
   );
 });
@@ -392,7 +409,7 @@ test("creation rejects missing/inactive suppliers and products before writing", 
   for (const supplier of [null, { id: 3n, isActive: false }]) {
     const harness = createServiceHarness({ supplier });
     await assert.rejects(
-      harness.service.createFromApprovedRequisition(22n, validDto),
+      harness.service.createFromApprovedRequisition(22n, validDto, 50n),
       NotFoundException,
     );
     assert.equal(harness.getCreateArgs(), undefined);
@@ -400,7 +417,7 @@ test("creation rejects missing/inactive suppliers and products before writing", 
 
   const missingProduct = createServiceHarness({ products: [] });
   await assert.rejects(
-    missingProduct.service.createFromApprovedRequisition(22n, validDto),
+    missingProduct.service.createFromApprovedRequisition(22n, validDto, 50n),
     NotFoundException,
   );
   assert.equal(missingProduct.getCreateArgs(), undefined);
@@ -409,16 +426,20 @@ test("creation rejects missing/inactive suppliers and products before writing", 
 test("creation rejects products outside the requisition or without a supplier offer", async () => {
   const notRequested = createServiceHarness();
   await assert.rejects(
-    notRequested.service.createFromApprovedRequisition(22n, {
-      supplierId: "3",
-      items: [{ productId: "99", quantity: 1 }],
-    }),
+    notRequested.service.createFromApprovedRequisition(
+      22n,
+      {
+        supplierId: "3",
+        items: [{ productId: "99", quantity: 1 }],
+      },
+      50n,
+    ),
     BadRequestException,
   );
 
   const noOffer = createServiceHarness({ offers: [] });
   await assert.rejects(
-    noOffer.service.createFromApprovedRequisition(22n, validDto),
+    noOffer.service.createFromApprovedRequisition(22n, validDto, 50n),
     BadRequestException,
   );
   assert.equal(noOffer.getCreateArgs(), undefined);
@@ -429,7 +450,7 @@ test("creation prevents total ordered quantities from exceeding the requisition"
     previouslyOrderedItems: [{ productId: 12n, quantity: 10 }],
   });
   await assert.rejects(
-    harness.service.createFromApprovedRequisition(22n, validDto),
+    harness.service.createFromApprovedRequisition(22n, validDto, 50n),
     ConflictException,
   );
   assert.equal(harness.getCreateArgs(), undefined);
@@ -439,29 +460,37 @@ test("creation accepts the exact remaining requisition quantity", async () => {
   const harness = createServiceHarness({
     previouslyOrderedItems: [{ productId: 12n, quantity: 10 }],
   });
-  await harness.service.createFromApprovedRequisition(22n, {
-    supplierId: "3",
-    items: [{ productId: "12", quantity: 15 }],
-  });
+  await harness.service.createFromApprovedRequisition(
+    22n,
+    {
+      supplierId: "3",
+      items: [{ productId: "12", quantity: 15 }],
+    },
+    50n,
+  );
   assert.ok(harness.getCreateArgs());
 });
 
 test("creation ignores client price fields and validates service input if DTO validation is bypassed", async () => {
   const harness = createServiceHarness();
-  await harness.service.createFromApprovedRequisition(22n, {
-    supplierId: "3",
-    items: [
-      {
-        productId: "12",
-        quantity: 1,
-        unitPrice: "0.01",
-        supplierId: "999",
-        purchaseRequisitionId: "999",
-        lineTotal: "0.01",
-      },
-    ],
-    totalAmount: "0.01",
-  } as unknown as CreatePurchaseOrderDto);
+  await harness.service.createFromApprovedRequisition(
+    22n,
+    {
+      supplierId: "3",
+      items: [
+        {
+          productId: "12",
+          quantity: 1,
+          unitPrice: "0.01",
+          supplierId: "999",
+          purchaseRequisitionId: "999",
+          lineTotal: "0.01",
+        },
+      ],
+      totalAmount: "0.01",
+    } as unknown as CreatePurchaseOrderDto,
+    50n,
+  );
   assert.deepEqual(harness.getCreateArgs()?.data.items.create, [
     {
       quantity: 1,
@@ -484,17 +513,25 @@ test("creation ignores client price fields and validates service input if DTO va
   ]);
 
   await assert.rejects(
-    harness.service.createFromApprovedRequisition(22n, {
-      supplierId: "9223372036854775808",
-      items: [{ productId: "12", quantity: 1 }],
-    } as CreatePurchaseOrderDto),
+    harness.service.createFromApprovedRequisition(
+      22n,
+      {
+        supplierId: "9223372036854775808",
+        items: [{ productId: "12", quantity: 1 }],
+      } as CreatePurchaseOrderDto,
+      50n,
+    ),
     BadRequestException,
   );
   await assert.rejects(
-    harness.service.createFromApprovedRequisition(22n, {
-      supplierId: "3",
-      items: [{ productId: "12", quantity: 0 }],
-    } as CreatePurchaseOrderDto),
+    harness.service.createFromApprovedRequisition(
+      22n,
+      {
+        supplierId: "3",
+        items: [{ productId: "12", quantity: 0 }],
+      } as CreatePurchaseOrderDto,
+      50n,
+    ),
     BadRequestException,
   );
 });
@@ -517,7 +554,15 @@ test("submitForApproval transitions only a draft and records its actor", async (
   assert.deepEqual(harness.getUpdateArgs()?.data, {
     status: "pending_approval",
   });
-  assert.equal(harness.getAuditArgs()?.data.actorId, 50n);
+  assert.deepEqual(harness.getAuditArgs()?.data, {
+    actorId: 50n,
+    action: "purchase_order.submitted_for_approval",
+    entityType: "purchase_order",
+    entityId: "77",
+    oldValues: { status: "draft" },
+    newValues: { status: "pending_approval" },
+  });
+  assert.equal("createdAt" in (harness.getAuditArgs()?.data ?? {}), false);
   assert.equal(result.status, "pending_approval");
   assert.equal(result.totalAmount, "20.50");
 });
@@ -548,6 +593,15 @@ test("approve updates the order and records approver identity and database times
   assert.equal(result.status, "approved");
   assert.equal(result.approvals[0].approverId, 50n);
   assert.equal(result.approvals[0].status, "approved");
+  assert.deepEqual(harness.getAuditArgs()?.data, {
+    actorId: 50n,
+    action: "purchase_order.approved",
+    entityType: "purchase_order",
+    entityId: "77",
+    oldValues: { status: "pending_approval" },
+    newValues: { status: "approved" },
+  });
+  assert.equal("createdAt" in (harness.getAuditArgs()?.data ?? {}), false);
 });
 
 test("reject records the authenticated approver as an immutable decision event", async () => {
@@ -557,6 +611,14 @@ test("reject records the authenticated approver as an immutable decision event",
   assert.deepEqual(harness.getUpdateArgs()?.data, { status: "rejected" });
   assert.equal(harness.getApprovalArgs()?.data.approverId, 51n);
   assert.equal(harness.getApprovalArgs()?.data.status, "rejected");
+  assert.deepEqual(harness.getAuditArgs()?.data, {
+    actorId: 51n,
+    action: "purchase_order.rejected",
+    entityType: "purchase_order",
+    entityId: "77",
+    oldValues: { status: "pending_approval" },
+    newValues: { status: "rejected" },
+  });
   assert.equal(result.status, "rejected");
 });
 
@@ -584,6 +646,49 @@ test("conditional state update prevents a stale approval from creating a decisio
   const harness = createServiceHarness({ transitionCount: 0 });
   await assert.rejects(harness.service.approve(77n, 50n), ConflictException);
   assert.equal(harness.getApprovalArgs(), undefined);
+});
+
+test("a purchase-order creator cannot approve their own order, regardless of role", async () => {
+  for (const actorId of [42n, 1n]) {
+    const harness = createServiceHarness({
+      order: {
+        id: 77n,
+        status: "pending_approval",
+        createdById: actorId,
+        items: [],
+        approvals: [],
+      },
+    });
+
+    await assert.rejects(
+      harness.service.approve(77n, actorId),
+      ForbiddenException,
+    );
+    assert.equal(harness.getUpdateArgs(), undefined);
+    assert.equal(harness.getApprovalArgs(), undefined);
+    assert.equal(harness.getAuditArgs(), undefined);
+  }
+});
+
+test("approval is rejected for cancelled, rejected, received, closed, and other non-pending orders", async () => {
+  for (const status of [
+    "draft",
+    "approved",
+    "issued",
+    "partially_received",
+    "rejected",
+    "received",
+    "cancelled",
+    "closed",
+  ]) {
+    const harness = createServiceHarness({
+      order: { id: 77n, status, createdById: 60n, items: [], approvals: [] },
+    });
+    await assert.rejects(harness.service.approve(77n, 50n), ConflictException);
+    assert.equal(harness.getUpdateArgs(), undefined, `status: ${status}`);
+    assert.equal(harness.getApprovalArgs(), undefined, `status: ${status}`);
+    assert.equal(harness.getAuditArgs(), undefined, `status: ${status}`);
+  }
 });
 
 test("cancel records the authenticated actor and previous/new status in the audit log", async () => {

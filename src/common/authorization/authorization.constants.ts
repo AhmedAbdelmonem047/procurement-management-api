@@ -6,12 +6,10 @@ export const ANY_PERMISSIONS_KEY = "authorization:any-permissions";
 
 /** Canonical role names created by prisma/seed.ts. */
 export const SystemRoles = {
-  admin: "admin",
-  procurementManager: "procurement_manager",
-  requester: "requester",
-  approver: "approver",
-  receiver: "receiver",
-  catalogManager: "catalog_manager",
+  ADMIN: "admin",
+  BUYER: "buyer",
+  APPROVER: "approver",
+  WAREHOUSE: "warehouse",
 } as const;
 
 /** Canonical permission codes created by prisma/seed.ts. */
@@ -54,3 +52,55 @@ export const ResourcePermissions = {
     read: "audit.read",
   },
 } as const;
+
+/**
+ * Baseline grants for the four operational roles. The admin role intentionally
+ * receives every defined permission; the other roles remain least-privilege.
+ */
+export const DEFAULT_ROLE_PERMISSIONS = {
+  [SystemRoles.ADMIN]: [
+    "users.manage",
+    "roles.manage",
+    "suppliers.read",
+    "suppliers.manage",
+    "catalog.read",
+    "catalog.manage",
+    "requisitions.create",
+    "requisitions.read.own",
+    "requisitions.read.all",
+    "requisitions.submit",
+    "purchase_orders.read",
+    "purchase_orders.manage",
+    "purchase_orders.approve",
+    "goods_receipts.read",
+    "goods_receipts.create",
+    "goods_receipts.post",
+    "inventory.read",
+    "inventory.adjust",
+    "audit.read",
+  ],
+  [SystemRoles.BUYER]: [
+    "suppliers.read",
+    "suppliers.manage",
+    "catalog.read",
+    "catalog.manage",
+    "requisitions.create",
+    "requisitions.read.own",
+    "requisitions.read.all",
+    "requisitions.submit",
+    "purchase_orders.read",
+    "purchase_orders.manage",
+  ],
+  [SystemRoles.APPROVER]: [
+    "requisitions.read.all",
+    "purchase_orders.read",
+    "purchase_orders.approve",
+  ],
+  [SystemRoles.WAREHOUSE]: [
+    "purchase_orders.read",
+    "goods_receipts.read",
+    "goods_receipts.create",
+    "goods_receipts.post",
+    "inventory.read",
+  ],
+} as const satisfies Record<string, readonly string[]>;

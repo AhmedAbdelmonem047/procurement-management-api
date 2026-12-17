@@ -6,6 +6,10 @@ import type { INestApplication } from "@nestjs/common";
 import { APP_GUARD, NestFactory, Reflector } from "@nestjs/core";
 import type { ConfigService } from "@nestjs/config";
 import { JwtAuthGuard } from "../src/common/authorization/jwt-auth.guard.js";
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  SystemRoles,
+} from "../src/common/authorization/authorization.constants.js";
 import { PermissionsGuard } from "../src/common/authorization/permissions.guard.js";
 import { RolesGuard } from "../src/common/authorization/roles.guard.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
@@ -20,16 +24,21 @@ const config = {
   JWT_REFRESH_TTL_SECONDS: 604_800,
 };
 
-const users = new Map<
-  bigint,
-  { id: bigint; email: string; permissions: string[] }
->([
+const users = new Map<bigint, { id: bigint; email: string; roles: string[] }>([
+  [
+    1n,
+    {
+      id: 1n,
+      email: "admin@example.test",
+      roles: [SystemRoles.ADMIN],
+    },
+  ],
   [
     42n,
     {
       id: 42n,
-      email: "requester@example.test",
-      permissions: ["purchase_orders.read"],
+      email: "buyer@example.test",
+      roles: [SystemRoles.BUYER],
     },
   ],
   [
@@ -37,15 +46,15 @@ const users = new Map<
     {
       id: 50n,
       email: "approver@example.test",
-      permissions: ["purchase_orders.approve"],
+      roles: [SystemRoles.APPROVER],
     },
   ],
   [
     51n,
     {
       id: 51n,
-      email: "manager@example.test",
-      permissions: ["purchase_orders.manage"],
+      email: "warehouse@example.test",
+      roles: [SystemRoles.WAREHOUSE],
     },
   ],
 ]);
@@ -59,16 +68,14 @@ const prismaStub = {
         id: user.id,
         email: user.email,
         isActive: true,
-        userRoles: [
-          {
-            role: {
-              name: "test-role",
-              rolePermissions: user.permissions.map((code) => ({
-                permission: { code },
-              })),
-            },
+        userRoles: user.roles.map((roleName) => ({
+          role: {
+            name: roleName,
+            rolePermissions: (
+              DEFAULT_ROLE_PERMISSIONS as Record<string, readonly string[]>
+            )[roleName].map((code) => ({ permission: { code } })),
           },
-        ],
+        })),
       };
     },
   },
@@ -79,7 +86,11 @@ const serviceCalls: Array<{
   purchaseOrderId: bigint;
   actorId: bigint;
 }> = [];
-const creationCalls: Array<{ requisitionId: bigint; dto: unknown }> = [];
+const creationCalls: Array<{
+  requisitionId: bigint;
+  dto: unknown;
+  creatorId: bigint;
+}> = [];
 const serviceStub = {
   approve: async (purchaseOrderId: bigint, approverId: bigint) => {
     serviceCalls.push({
@@ -108,8 +119,9 @@ const serviceStub = {
   createFromApprovedRequisition: async (
     requisitionId: bigint,
     dto: unknown,
+    creatorId: bigint,
   ) => {
-    creationCalls.push({ requisitionId, dto });
+    creationCalls.push({ requisitionId, dto, creatorId });
     return { id: "77", status: "draft" };
   },
 };
@@ -206,67 +218,100 @@ describe("Purchase-order authorization HTTP integration", () => {
     assert.equal(response.status, 401);
   });
 
-  test("purchase-order approval rejects authenticated users without the approval permission", async () => {
-    const response = await sendPost(
-      "/purchase-orders/77/approve",
-      accessToken("42"),
+  test("a buyer can manage purchase orders but cannot approve or reject them", async () => {
+    const token = accessToken("42");
+    const submit = await sendPost(
+      "/purchase-orders/77/submit-for-approval",
+      token,
     );
-    assert.equal(response.status, 403);
-    assert.equal(serviceCalls.length, 0);
+    const cancel = await sendPost("/purchase-orders/77/cancel", token);
+    const approve = await sendPost("/purchase-orders/77/approve", token);
+    const reject = await sendPost("/purchase-orders/77/reject", token);
+
+    assert.equal(submit.status, 200);
+    assert.equal(cancel.status, 200);
+    assert.equal(approve.status, 403);
+    assert.equal(reject.status, 403);
   });
 
-  test("the approver permission grants approval and the controller supplies the authenticated user ID", async () => {
-    const response = await sendPost(
-      "/purchase-orders/77/approve",
-      accessToken("50"),
-    );
-    assert.equal(response.status, 200);
-    assert.deepEqual(response.body, { id: "77", status: "approved" });
-    assert.deepEqual(serviceCalls.at(-1), {
-      operation: "approve",
-      purchaseOrderId: 77n,
-      actorId: 50n,
-    });
-  });
-
-  test("an approver cannot use manager-only order submission or cancellation", async () => {
+  test("an approver can approve or reject but cannot submit, cancel, or create orders", async () => {
     const token = accessToken("50");
     const submit = await sendPost(
       "/purchase-orders/77/submit-for-approval",
       token,
     );
     const cancel = await sendPost("/purchase-orders/77/cancel", token);
+    const create = await sendPost(
+      "/purchase-requisitions/22/purchase-orders",
+      token,
+      { supplierId: "3", items: [{ productId: "12", quantity: 2 }] },
+    );
+    const approve = await sendPost("/purchase-orders/77/approve", token);
+    const reject = await sendPost("/purchase-orders/77/reject", token);
+
     assert.equal(submit.status, 403);
     assert.equal(cancel.status, 403);
+    assert.equal(create.status, 403);
+    assert.equal(approve.status, 200);
+    assert.equal(reject.status, 200);
   });
 
-  test("the manager permission allows submission and cancellation", async () => {
+  test("warehouse users cannot manage, create, or approve purchase orders", async () => {
     const token = accessToken("51");
     const submit = await sendPost(
       "/purchase-orders/77/submit-for-approval",
       token,
     );
     const cancel = await sendPost("/purchase-orders/77/cancel", token);
-    assert.equal(submit.status, 200);
-    assert.equal(cancel.status, 200);
+    const approve = await sendPost("/purchase-orders/77/approve", token);
+    const create = await sendPost(
+      "/purchase-requisitions/22/purchase-orders",
+      token,
+      { supplierId: "3", items: [{ productId: "12", quantity: 2 }] },
+    );
+
+    assert.equal(submit.status, 403);
+    assert.equal(cancel.status, 403);
+    assert.equal(approve.status, 403);
+    assert.equal(create.status, 403);
   });
 
-  test("purchase-order creation is manager-protected and forwards the approved requisition input", async () => {
+  test("the admin role can manage and approve purchase orders", async () => {
+    const token = accessToken("1");
+    const submit = await sendPost(
+      "/purchase-orders/77/submit-for-approval",
+      token,
+    );
+    const cancel = await sendPost("/purchase-orders/77/cancel", token);
+    const approve = await sendPost("/purchase-orders/77/approve", token);
+
+    assert.equal(submit.status, 200);
+    assert.equal(cancel.status, 200);
+    assert.equal(approve.status, 200);
+  });
+
+  test("purchase-order creation is buyer-protected and records the authenticated creator", async () => {
     const payload = {
       supplierId: "3",
       items: [{ productId: "12", quantity: 2 }],
     };
-    const denied = await sendPost(
+    const approverDenied = await sendPost(
       "/purchase-requisitions/22/purchase-orders",
-      accessToken("42"),
+      accessToken("50"),
       payload,
     );
-    assert.equal(denied.status, 403);
+    const warehouseDenied = await sendPost(
+      "/purchase-requisitions/22/purchase-orders",
+      accessToken("51"),
+      payload,
+    );
+    assert.equal(approverDenied.status, 403);
+    assert.equal(warehouseDenied.status, 403);
     assert.equal(creationCalls.length, 0);
 
     const created = await sendPost(
       "/purchase-requisitions/22/purchase-orders",
-      accessToken("51"),
+      accessToken("42"),
       payload,
     );
     assert.equal(created.status, 201);
@@ -274,6 +319,7 @@ describe("Purchase-order authorization HTTP integration", () => {
     assert.deepEqual(creationCalls.at(-1), {
       requisitionId: 22n,
       dto: payload,
+      creatorId: 42n,
     });
   });
 });

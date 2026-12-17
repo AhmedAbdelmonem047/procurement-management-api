@@ -16,7 +16,7 @@ The RBAC seed creates the baseline roles and permission grants, but intentionall
 INSERT INTO user_roles (user_id, role_id)
 SELECT u.id, r.id
 FROM users AS u
-JOIN roles AS r ON r.name = 'requester'
+JOIN roles AS r ON r.name = 'buyer'
 WHERE u.email = 'buyer@example.com'
 ON CONFLICT (user_id, role_id) DO NOTHING;
 ```
@@ -38,36 +38,52 @@ Authentication and health endpoints are explicitly public. All other matched HTT
 
 ## Resource authorization policy
 
-The role and permission names below are sourced from `prisma/seed.ts`. Permissions are the primary policy mechanism; roles inherit them through `role_permissions`.
+The baseline role matrix is defined in
+`src/common/authorization/authorization.constants.ts` and applied by
+`prisma/seed.ts`. Permissions are the primary policy mechanism; roles inherit
+them through `role_permissions`.
 
-| Resource / operation                         | Permission required       | Seeded roles granted that permission                           |
-| -------------------------------------------- | ------------------------- | -------------------------------------------------------------- |
-| Read suppliers and contacts                  | `suppliers.read`          | `admin`, `procurement_manager`, `catalog_manager`              |
-| Create/update suppliers and contacts         | `suppliers.manage`        | `admin`, `procurement_manager`, `catalog_manager`              |
-| Read categories, products, supplier offers   | `catalog.read`            | `admin`, `procurement_manager`, `requester`, `catalog_manager` |
-| Manage categories, products, supplier offers | `catalog.manage`          | `admin`, `catalog_manager`                                     |
-| Create requisitions                          | `requisitions.create`     | `admin`, `requester`                                           |
-| Read own requisitions                        | `requisitions.read.own`   | `admin`, `requester`                                           |
-| Read all requisitions                        | `requisitions.read.all`   | `admin`, `procurement_manager`, `approver`                     |
-| Submit requisitions                          | `requisitions.submit`     | `admin`, `requester`                                           |
-| Read purchase orders                         | `purchase_orders.read`    | `admin`, `procurement_manager`, `approver`, `receiver`         |
-| Manage purchase orders                       | `purchase_orders.manage`  | `admin`, `procurement_manager`                                 |
-| Approve/reject purchase orders               | `purchase_orders.approve` | `admin`, `approver`                                            |
+| Role        | Intended responsibility                                                                                    | Key permissions                                                                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `admin`     | Full administrative access across the application.                                                         | Every defined permission, including user/role management and audit reads.                                                                              |
+| `buyer`     | Creates requisitions; maintains supplier/catalogue records; creates, submits, and cancels purchase orders. | Supplier/catalogue read and manage, requisition create/read/submit, and purchase-order read/manage. It does **not** receive `purchase_orders.approve`. |
+| `approver`  | Independently reviews purchase orders and records decisions.                                               | Read all requisitions, read purchase orders, and `purchase_orders.approve`. It does **not** receive `purchase_orders.manage`.                          |
+| `warehouse` | Handles goods receiving and views stock.                                                                   | Purchase-order read, goods-receipt read/create/post, and inventory read. It cannot manage or approve purchase orders.                                  |
 
-For a requisition read endpoint, use `@AnyPermissions("requisitions.read.own", "requisitions.read.all")` to allow either class of reader. The service/controller must still filter the returned rows: users with only `requisitions.read.own` may see only records whose `requesterId` matches `@CurrentUser().id`; users with `requisitions.read.all` may see all records. The guard grants route access; it does not replace row-level ownership checks.
+The permission-to-role grants are exact and least-privilege for the three
+operational roles. A user with multiple roles receives the union of their
+active roles' permissions. The admin role intentionally receives every
+permission.
 
-The same pattern is now applied to the supplier and catalogue controllers. Supplier and contact operations use the supplier permissions; category, product, and supplier-offer operations use the catalogue permissions. The guards enforce access at the route boundary, while services enforce record-level invariants such as active parent records and supplier/contact relationships.
+For a requisition read endpoint, use
+`@AnyPermissions("requisitions.read.own", "requisitions.read.all")` to allow
+either class of reader. The service/controller must still filter the returned
+rows: users with only `requisitions.read.own` may see only records whose
+`requesterId` matches `@CurrentUser().id`; users with
+`requisitions.read.all` may see all records. The guard grants route access; it
+does not replace row-level ownership checks.
+
+The seed migrates previous role assignments when run: `requester`,
+`procurement_manager`, and `catalog_manager` assignments become `buyer`, while
+`receiver` assignments become `warehouse`. Multiple legacy assignments are
+merged without duplicating the resulting user-role row. Obsolete role records
+are then removed, and grants for the four canonical roles are reset to the
+matrix in the source constants before seeding.
 
 ## Current endpoint coverage
 
-The supplier and catalogue modules now enforce the resource policies above:
+The supplier and catalogue modules enforce the resource policies above:
 
 - `suppliers.read` protects supplier and supplier-contact reads.
 - `suppliers.manage` protects supplier create/update/deactivate and contact management.
 - `catalog.read` protects category, product, and supplier-offer reads.
 - `catalog.manage` protects category/product create/update/archive and supplier-offer management.
+- `purchase_orders.manage` protects purchase-order creation, submission, and cancellation.
+- `purchase_orders.approve` protects approval and rejection.
 
-The suppliers, products, categories, and supplier-offer endpoints are described in [the supplier and catalogue API guide](catalog-api.md). `GET /users/me` remains the protected endpoint for verifying the current user's effective grants.
+The supplier, category, product, and supplier-offer endpoints are described in
+[the supplier and catalogue API guide](catalog-api.md). `GET /users/me` remains
+the protected endpoint for verifying the current user's effective grants.
 
 ## Supplier and catalogue authorization verification
 
@@ -75,8 +91,18 @@ Run `npm run test:supplier-catalog` to execute the supplier and catalogue unit a
 
 ## Purchase-order operations
 
-- `purchase_orders.manage` protects creation from an approved requisition, submission for approval, and cancellation.
-- `purchase_orders.approve` protects approval and rejection.
-- Approval/rejection identity is taken from `@CurrentUser()` and persisted as `approver_id`; the decision timestamp is database-generated. Cancellation records its authenticated actor in `audit_logs`.
+Purchase-order creation takes its creator ID from `@CurrentUser()` and stores
+it in `purchase_orders.created_by_id`. The approval service locks the order and
+rejects an approval when the acting approver is also its creator. An approval
+or rejection must additionally pass the explicit state-transition matrix.
 
-The purchase-order controller and approval-authorization HTTP tests are part of the purchase-order workflow.
+Successful creation, submission, approval, rejection, and cancellation append
+an `AuditLog` event in the same transaction as the state change. Each event
+records the authenticated actor, action, entity type and ID, old/new values,
+and database-generated `created_at` timestamp. Approval/rejection also append
+an immutable row to `purchase_order_approvals` with `approver_id` and
+`decided_at`.
+
+See [the purchase-order workflow guide](purchase-order-workflow.md) for the
+role matrix, lifecycle, segregation-of-duties rule, audit event catalogue, and
+test instructions.

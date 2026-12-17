@@ -38,6 +38,7 @@ erDiagram
     PRODUCTS ||--o{ PURCHASE_REQUISITION_ITEMS : requested_as
     PURCHASE_REQUISITIONS ||--o{ PURCHASE_ORDERS : results_in
     SUPPLIERS ||--o{ PURCHASE_ORDERS : receives
+    USERS o|--o{ PURCHASE_ORDERS : creates
     PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_ITEMS : contains
     PURCHASE_REQUISITION_ITEMS ||--o{ PURCHASE_ORDER_ITEMS : fulfilled_by
     SUPPLIER_PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : supplier_offer
@@ -162,6 +163,7 @@ erDiagram
         BIGINT id PK
         BIGINT purchase_requisition_id FK
         BIGINT supplier_id FK
+        BIGINT created_by_id FK
         VARCHAR status
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
@@ -361,13 +363,13 @@ psql -h localhost -p 5432 -U postgres -d procurement_db `
   -f .\prisma\sql\verify-initial-schema.sql
 ```
 
-The script checks the expected FK column mappings, primary/unique keys, all named CHECK constraints (and that they are validated), the partial unique index, and the seed counts (6 roles, 19 permissions, 46 role-permission grants). It creates only temporary session tables and does not alter application data or schema objects. A successful run prints a `PASS` summary; any missing or unvalidated required constraint raises an exception.
+The script checks the expected FK column mappings, primary/unique keys, all named CHECK constraints (and that they are validated), the partial unique index, and the canonical RBAC baseline counts (4 roles, 19 permissions, 37 role-permission grants). It creates only temporary session tables and does not alter application data or schema objects. A successful run prints a `PASS` summary; any missing or unvalidated required constraint raises an exception.
 
 ## Transaction invariants not fully enforced by declarative DDL
 
 The following remain transaction/application responsibilities:
 
-- Purchase-order approval must atomically update `purchase_orders.status` / `updated_at` and insert the approval decision.
+- Purchase-order creation stores the authenticated creator; approval must atomically update `purchase_orders.status` / `updated_at`, insert the approval decision, and add an audit event. The creator/approver separation is enforced in the service transaction.
 - Posting a goods receipt must atomically persist the receipt state, receipt items, inventory movement(s), inventory-balance upsert(s), and purchase-order status update.
 - A retry with the same `(operation, idempotency_key)` must compare request hashes and replay a prior completed response or reject a mismatched request. Uniqueness prevents duplicate idempotency rows; it does not alone prevent duplicate business execution.
 - Stock must not become negative as a result of an issue or adjustment. The row-level balance CHECK prevents a negative stored balance, but concurrent updates still require correct locking/transaction behavior.

@@ -20,6 +20,7 @@ erDiagram
     PRODUCTS ||--o{ PURCHASE_REQUISITION_ITEMS : requested_as
     PURCHASE_REQUISITIONS ||--o{ PURCHASE_ORDERS : results_in
     SUPPLIERS ||--o{ PURCHASE_ORDERS : receives
+    USERS o|--o{ PURCHASE_ORDERS : creates
     PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_ITEMS : contains
     PURCHASE_REQUISITION_ITEMS ||--o{ PURCHASE_ORDER_ITEMS : fulfilled_by
     SUPPLIER_PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : supplier_offer
@@ -144,6 +145,7 @@ erDiagram
         BIGINT id PK
         BIGINT purchase_requisition_id FK
         BIGINT supplier_id FK
+        BIGINT created_by_id FK
         VARCHAR status
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at

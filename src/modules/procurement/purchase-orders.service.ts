@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -62,16 +63,19 @@ export class PurchaseOrdersService {
   async createFromApprovedRequisition(
     purchaseRequisitionId: bigint,
     dto: CreatePurchaseOrderDto,
+    creatorId: bigint,
   ) {
     this.validatePositiveBigInt(
       purchaseRequisitionId,
       "Purchase requisition ID",
     );
+    this.validatePositiveBigInt(creatorId, "Creator ID");
     const supplierId = this.parsePositiveBigInt(dto?.supplierId, "Supplier ID");
     const items = this.validateItems(dto?.items);
     const productIds = items.map((item) => item.productId);
 
     return this.prisma.$transaction(async (transaction) => {
+      await this.assertActiveActor(transaction, creatorId);
       await this.lockRequisition(transaction, purchaseRequisitionId);
       const requisition = await transaction.purchaseRequisition.findUnique({
         where: { id: purchaseRequisitionId },
@@ -181,6 +185,7 @@ export class PurchaseOrdersService {
         data: {
           purchaseRequisition: { connect: { id: purchaseRequisitionId } },
           supplier: { connect: { id: supplierId } },
+          createdBy: { connect: { id: creatorId } },
           items: {
             // Copy the header/source context into the immutable line. The
             // composite foreign keys keep it aligned with the order,
@@ -221,6 +226,21 @@ export class PurchaseOrdersService {
           },
         },
         include: purchaseOrderInclude,
+      });
+
+      await transaction.auditLog.create({
+        data: {
+          actorId: creatorId,
+          action: "purchase_order.created",
+          entityType: "purchase_order",
+          entityId: created.id.toString(),
+          newValues: {
+            status: "draft",
+            purchaseRequisitionId: purchaseRequisitionId.toString(),
+            supplierId: supplierId.toString(),
+            createdById: creatorId.toString(),
+          },
+        },
       });
 
       return this.withCalculatedTotals(created);
@@ -323,6 +343,12 @@ export class PurchaseOrdersService {
       assertAllowedPurchaseOrderStatusTransition(order.status, decision);
       await this.assertActiveActor(transaction, approverId);
 
+      if (decision === "approved" && order.createdById === approverId) {
+        throw new ForbiddenException(
+          "A purchase-order creator cannot approve their own order",
+        );
+      }
+
       const update = await transaction.purchaseOrder.updateMany({
         where: { id: purchaseOrderId, status: order.status },
         data: { status: decision },
@@ -336,6 +362,17 @@ export class PurchaseOrdersService {
           purchaseOrderId,
           approverId,
           status: decision,
+        },
+      });
+
+      await transaction.auditLog.create({
+        data: {
+          actorId: approverId,
+          action: `purchase_order.${decision}`,
+          entityType: "purchase_order",
+          entityId: purchaseOrderId.toString(),
+          oldValues: { status: order.status },
+          newValues: { status: decision },
         },
       });
 
@@ -362,13 +399,13 @@ export class PurchaseOrdersService {
   private async lockPurchaseOrder(
     transaction: PurchaseOrderTransaction,
     purchaseOrderId: bigint,
-  ): Promise<{ id: bigint; status: string }> {
+  ): Promise<{ id: bigint; status: string; createdById: bigint | null }> {
     await transaction.$queryRaw`
       SELECT id FROM purchase_orders WHERE id = ${purchaseOrderId} FOR UPDATE
     `;
     const order = await transaction.purchaseOrder.findUnique({
       where: { id: purchaseOrderId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, createdById: true },
     });
     if (!order) {
       throw new NotFoundException("Purchase order not found");

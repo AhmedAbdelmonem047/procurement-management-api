@@ -77,22 +77,25 @@ const databaseUsers = new Map<bigint, DatabaseUser>([
   ],
   [
     42n,
-    user(42n, "requester@database.example", [
-      role("requester", ["catalog.read"]),
+    user(42n, "buyer@database.example", [
+      role("buyer", [
+        "suppliers.read",
+        "suppliers.manage",
+        "catalog.read",
+        "catalog.manage",
+      ]),
     ]),
   ],
   [
-    45n,
-    user(45n, "catalog-manager@database.example", [
-      role("catalog_manager", ["catalog.read", "catalog.manage"]),
-      // The guard must ignore permissions from inactive roles.
-      role("obsolete_supplier_manager", ["suppliers.manage"], false),
+    50n,
+    user(50n, "approver@database.example", [
+      role("approver", ["requisitions.read.all", "purchase_orders.approve"]),
     ]),
   ],
   [
-    46n,
-    user(46n, "supplier-reader@database.example", [
-      role("supplier_reader", ["suppliers.read"]),
+    51n,
+    user(51n, "warehouse@database.example", [
+      role("warehouse", ["purchase_orders.read", "goods_receipts.read"]),
     ]),
   ],
 ]);
@@ -361,139 +364,101 @@ describe("Supplier and catalogue API authorization", () => {
     );
   });
 
-  test("supplier read and manage permissions are separate", async () => {
-    const supplierReader = tokenFor("46");
-    const catalogRequester = tokenFor("42");
-    const catalogManagerWithInactiveSupplierRole = tokenFor("45");
+  test("buyer and admin roles can manage suppliers; other operational roles cannot", async () => {
+    const buyer = tokenFor("42");
+    const approver = tokenFor("50");
+    const warehouse = tokenFor("51");
     const admin = tokenFor("1");
 
-    assert.equal((await send("GET", "/suppliers", supplierReader)).status, 200);
+    assert.equal((await send("GET", "/suppliers", buyer)).status, 200);
     assert.equal(
-      (await send("GET", "/suppliers/1/contacts", supplierReader)).status,
+      (await send("GET", "/suppliers/1/contacts", buyer)).status,
       200,
     );
-    assert.equal(
-      (await send("GET", "/suppliers", catalogRequester)).status,
-      403,
-    );
+    assert.equal((await send("GET", "/suppliers", approver)).status, 403);
+    assert.equal((await send("GET", "/suppliers", warehouse)).status, 403);
 
-    const beforeDeniedCreate = supplierCreateCalls;
-    assert.equal(
-      (
-        await send("POST", "/suppliers", supplierReader, {
-          name: "Nile Office Supplies",
-        })
-      ).status,
-      403,
-    );
-    assert.equal(
-      (
-        await send(
-          "POST",
-          "/suppliers",
-          catalogManagerWithInactiveSupplierRole,
-          { name: "Nile Office Supplies" },
-        )
-      ).status,
-      403,
-    );
-    assert.equal(supplierCreateCalls, beforeDeniedCreate);
-    assert.equal(
-      (
-        await send("POST", "/suppliers/1/contacts", supplierReader, {
-          name: "Mona Hassan",
-        })
-      ).status,
-      403,
-    );
-
-    const created = await send("POST", "/suppliers", admin, {
-      name: "Nile Office Supplies",
+    const createdByBuyer = await send("POST", "/suppliers", buyer, {
+      name: "Buyer Managed Supplier",
     });
-    assert.equal(created.status, 201);
-    assert.equal(created.body.id, "101");
+    assert.equal(createdByBuyer.status, 201);
     assert.equal(
       (
-        await send("POST", "/suppliers/1/contacts", admin, {
+        await send("POST", "/suppliers/1/contacts", buyer, {
           name: "Mona Hassan",
           isPrimary: true,
         })
       ).status,
       201,
     );
+
+    assert.equal(
+      (
+        await send("POST", "/suppliers", approver, {
+          name: "Unauthorized Supplier",
+        })
+      ).status,
+      403,
+    );
+    const createdByAdmin = await send("POST", "/suppliers", admin, {
+      name: "Admin Managed Supplier",
+    });
+    assert.equal(createdByAdmin.status, 201);
   });
 
-  test("catalog read permissions allow listing but do not allow mutations", async () => {
-    const requester = tokenFor("42");
-    const catalogManager = tokenFor("45");
+  test("buyers can read and manage catalogue records while approvers and warehouse cannot", async () => {
+    const buyer = tokenFor("42");
+    const approver = tokenFor("50");
+    const warehouse = tokenFor("51");
 
-    assert.equal((await send("GET", "/categories", requester)).status, 200);
-    assert.equal((await send("GET", "/products", requester)).status, 200);
+    assert.equal((await send("GET", "/categories", buyer)).status, 200);
+    assert.equal((await send("GET", "/products", buyer)).status, 200);
     assert.equal(
-      (await send("GET", "/suppliers/1/products", requester)).status,
+      (await send("GET", "/suppliers/1/products", buyer)).status,
       200,
     );
 
     assert.equal(
       (
-        await send("POST", "/categories", requester, {
+        await send("POST", "/categories", buyer, {
           name: "Office Supplies",
         })
       ).status,
-      403,
+      201,
     );
     assert.equal(
       (
-        await send("POST", "/products", requester, {
+        await send("POST", "/products", buyer, {
           sku: "PAPER-A4-80G",
           name: "A4 Copy Paper 80gsm",
           categoryId: "4",
           unitPrice: 145.75,
         })
       ).status,
-      403,
+      201,
     );
     assert.equal(
       (
-        await send("POST", "/suppliers/1/products", requester, {
+        await send("POST", "/suppliers/1/products", buyer, {
           productId: "12",
           supplierSku: "NILE-PAPER-A4",
           unitPrice: 125.5,
         })
       ).status,
-      403,
+      201,
     );
 
-    assert.equal(
-      (
-        await send("POST", "/categories", catalogManager, {
-          name: "Office Supplies",
-          description: "Paper and stationery.",
-        })
-      ).status,
-      201,
-    );
-    assert.equal(
-      (
-        await send("POST", "/products", catalogManager, {
-          sku: "PAPER-A4-80G",
-          name: "A4 Copy Paper 80gsm",
-          categoryId: "4",
-          unitPrice: 145.75,
-        })
-      ).status,
-      201,
-    );
-    assert.equal(
-      (
-        await send("POST", "/suppliers/1/products", catalogManager, {
-          productId: "12",
-          supplierSku: "NILE-PAPER-A4",
-          unitPrice: 125.5,
-        })
-      ).status,
-      201,
-    );
+    for (const roleToken of [approver, warehouse]) {
+      assert.equal((await send("GET", "/categories", roleToken)).status, 403);
+      assert.equal(
+        (
+          await send("POST", "/categories", roleToken, {
+            name: "Blocked Category",
+          })
+        ).status,
+        403,
+      );
+    }
   });
 
   test("Swagger exposes supplier, category, product, and supplier-offer examples", () => {

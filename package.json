@@ -27,7 +27,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "npm run prisma:generate && prisma db seed",
     "db:status": "prisma migrate status",
-    "test:auth": "tsx --test test/auth-crypto.spec.ts test/auth-dto-validation.spec.ts test/auth-service.spec.ts test/auth-session.spec.ts test/authorization-guards.spec.ts test/authorization-http.spec.ts",
+    "test:auth": "tsx --test test/auth-crypto.spec.ts test/auth-dto-validation.spec.ts test/auth-service.spec.ts test/auth-session.spec.ts test/authorization-role-matrix.spec.ts test/authorization-guards.spec.ts test/authorization-http.spec.ts",
     "pretest:auth": "npm run prisma:generate",
     "test:supplier-catalog": "tsx --test test/supplier-catalog-services.spec.ts test/supplier-catalog-api.spec.ts",
     "pretest:supplier-catalog": "npm run prisma:generate",

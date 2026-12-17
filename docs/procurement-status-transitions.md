@@ -30,14 +30,16 @@ transition.
 | `issued`             | `partially_received`, `received`    | Record goods received against the issued order.              |
 | `partially_received` | `received`                          | Complete receiving.                                          |
 | `rejected`           | —                                   | Terminal.                                                    |
-| `received`           | —                                   | Terminal.                                                    |
+| `received`           | —                                   | Terminal/closed: all ordered quantities have been received.  |
 | `cancelled`          | —                                   | Terminal.                                                    |
 
-Purchase orders are created in `draft` from approved requisitions. The manager
-submits a draft to `pending_approval`; an authorized approver then approves or
-rejects it. Approval/rejection updates the order and appends an `Approval`
-record in one transaction. Cancellation before issue is recorded in `AuditLog`.
-Every transition uses the shared assertion in
+Purchase orders are created in `draft` from approved requisitions. An
+authorized buyer or admin submits a draft to `pending_approval`; an authorized
+approver or admin then approves or rejects it. Approval/rejection updates the
+order and appends an `Approval` record in one transaction. Creation, submission,
+approval, rejection, and cancellation each also append an `AuditLog` event in
+the same transaction, recording the actor, entity, timestamp, and old/new state
+where applicable. Every implemented transition uses the shared assertion in
 `src/modules/procurement/status-transitions.ts` and a locked, conditional update.
 
 ## Enforcement layers

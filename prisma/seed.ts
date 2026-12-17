@@ -2,6 +2,10 @@ import "dotenv/config";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  SystemRoles,
+} from "../src/common/authorization/authorization.constants.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -15,33 +19,23 @@ const prisma = new PrismaClient({
 
 const roles = [
   {
-    name: "admin",
-    description:
-      "Administrative access to users, roles, and all procurement capabilities.",
+    name: SystemRoles.ADMIN,
+    description: "Full administrative access across the procurement system.",
   },
   {
-    name: "procurement_manager",
+    name: SystemRoles.BUYER,
     description:
-      "Manages procurement operations, supplier relationships, and purchase orders.",
+      "Creates requisitions and manages suppliers, catalogue data, and purchase orders.",
   },
   {
-    name: "requester",
+    name: SystemRoles.APPROVER,
     description:
-      "Creates and tracks the requester's own purchase requisitions.",
+      "Reviews purchase orders and records approval or rejection decisions.",
   },
   {
-    name: "approver",
+    name: SystemRoles.WAREHOUSE,
     description:
-      "Reviews requisitions and records purchase-order approval decisions.",
-  },
-  {
-    name: "receiver",
-    description: "Records goods receipts and views inventory balances.",
-  },
-  {
-    name: "catalog_manager",
-    description:
-      "Maintains suppliers, product categories, and the product catalogue.",
+      "Receives goods and views purchase orders and inventory balances.",
   },
 ];
 
@@ -70,100 +64,123 @@ const permissions = [
   ["audit.read", "View audit history."],
 ];
 
-const roleGrants = {
-  admin: permissions.map(([code]) => code),
-  procurement_manager: [
-    "suppliers.read",
-    "suppliers.manage",
-    "catalog.read",
-    "requisitions.read.all",
-    "purchase_orders.read",
-    "purchase_orders.manage",
-    "goods_receipts.read",
-    "goods_receipts.create",
-    "goods_receipts.post",
-    "inventory.read",
-    "audit.read",
-  ],
-  requester: [
-    "catalog.read",
-    "requisitions.create",
-    "requisitions.read.own",
-    "requisitions.submit",
-  ],
-  approver: [
-    "requisitions.read.all",
-    "purchase_orders.read",
-    "purchase_orders.approve",
-  ],
-  receiver: [
-    "purchase_orders.read",
-    "goods_receipts.read",
-    "goods_receipts.create",
-    "goods_receipts.post",
-    "inventory.read",
-  ],
-  catalog_manager: [
-    "suppliers.read",
-    "suppliers.manage",
-    "catalog.read",
-    "catalog.manage",
-  ],
+const roleGrants: Record<string, readonly string[]> = DEFAULT_ROLE_PERMISSIONS;
+
+// Migrate existing assignments from the former, more granular role names.
+// Multiple legacy roles may collapse into one canonical role; createMany with
+// skipDuplicates preserves a single assignment when a user already has it.
+const legacyRoleTargets: Record<string, string> = {
+  procurement_manager: SystemRoles.BUYER,
+  requester: SystemRoles.BUYER,
+  catalog_manager: SystemRoles.BUYER,
+  receiver: SystemRoles.WAREHOUSE,
 };
 
 async function main() {
-  const roleByName = new Map();
-  const permissionByCode = new Map();
+  const grantsCreatedOrConfirmed = await prisma.$transaction(
+    async (transaction) => {
+      const roleByName = new Map();
+      const permissionByCode = new Map();
 
-  for (const role of roles) {
-    const savedRole = await prisma.role.upsert({
-      where: { name: role.name },
-      create: { ...role, isActive: true },
-      update: { description: role.description, isActive: true },
-    });
+      for (const role of roles) {
+        const savedRole = await transaction.role.upsert({
+          where: { name: role.name },
+          create: { ...role, isActive: true },
+          update: { description: role.description, isActive: true },
+        });
 
-    roleByName.set(role.name, savedRole);
-  }
-
-  for (const [code, description] of permissions) {
-    const savedPermission = await prisma.permission.upsert({
-      where: { code },
-      create: { code, description },
-      update: { description },
-    });
-
-    permissionByCode.set(code, savedPermission);
-  }
-
-  let grantsCreatedOrConfirmed = 0;
-
-  for (const [roleName, permissionCodes] of Object.entries(roleGrants)) {
-    const role = roleByName.get(roleName);
-
-    for (const permissionCode of permissionCodes) {
-      const permission = permissionByCode.get(permissionCode);
-
-      if (!role || !permission) {
-        throw new Error(`Invalid seed grant: ${roleName} -> ${permissionCode}`);
+        roleByName.set(role.name, savedRole);
       }
 
-      await prisma.rolePermission.upsert({
-        where: {
-          roleId_permissionId: {
-            roleId: role.id,
-            permissionId: permission.id,
-          },
-        },
-        create: {
-          roleId: role.id,
-          permissionId: permission.id,
-        },
-        update: {},
-      });
+      for (const [legacyName, targetName] of Object.entries(
+        legacyRoleTargets,
+      )) {
+        const legacyRole = await transaction.role.findUnique({
+          where: { name: legacyName },
+          select: { id: true },
+        });
+        if (!legacyRole) continue;
 
-      grantsCreatedOrConfirmed += 1;
-    }
-  }
+        const targetRole = roleByName.get(targetName);
+        if (!targetRole) {
+          throw new Error(
+            `Missing canonical role for legacy role: ${legacyName}`,
+          );
+        }
+
+        const legacyAssignments = await transaction.userRole.findMany({
+          where: { roleId: legacyRole.id },
+          select: { userId: true },
+        });
+        if (legacyAssignments.length > 0) {
+          await transaction.userRole.createMany({
+            data: legacyAssignments.map(({ userId }) => ({
+              userId,
+              roleId: targetRole.id,
+            })),
+            skipDuplicates: true,
+          });
+        }
+
+        await transaction.userRole.deleteMany({
+          where: { roleId: legacyRole.id },
+        });
+        await transaction.role.delete({ where: { id: legacyRole.id } });
+      }
+
+      // Canonical role grants are a managed baseline, not an extension point.
+      // Replace old grants atomically so obsolete permissions cannot linger.
+      for (const role of roleByName.values()) {
+        await transaction.rolePermission.deleteMany({
+          where: { roleId: role.id },
+        });
+      }
+
+      for (const [code, description] of permissions) {
+        const savedPermission = await transaction.permission.upsert({
+          where: { code },
+          create: { code, description },
+          update: { description },
+        });
+
+        permissionByCode.set(code, savedPermission);
+      }
+
+      let grantsCreatedOrConfirmed = 0;
+
+      for (const [roleName, permissionCodes] of Object.entries(roleGrants)) {
+        const role = roleByName.get(roleName);
+
+        for (const permissionCode of permissionCodes) {
+          const permission = permissionByCode.get(permissionCode);
+
+          if (!role || !permission) {
+            throw new Error(
+              `Invalid seed grant: ${roleName} -> ${permissionCode}`,
+            );
+          }
+
+          await transaction.rolePermission.upsert({
+            where: {
+              roleId_permissionId: {
+                roleId: role.id,
+                permissionId: permission.id,
+              },
+            },
+            create: {
+              roleId: role.id,
+              permissionId: permission.id,
+            },
+            update: {},
+          });
+
+          grantsCreatedOrConfirmed += 1;
+        }
+      }
+
+      return grantsCreatedOrConfirmed;
+    },
+  );
 
   console.info(
     `Prisma seed complete: ${roles.length} roles, ${permissions.length} permissions, ${grantsCreatedOrConfirmed} role-permission grants.`,

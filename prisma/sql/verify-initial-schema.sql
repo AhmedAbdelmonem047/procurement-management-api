@@ -6,138 +6,139 @@
 -- psql -h localhost -p 5432 -U postgres -d procurement_db `
 --   -v ON_ERROR_STOP=1 -f .\prisma\sql\verify-initial-schema.sql
 
-CREATE TEMP TABLE _d26_expected_fk (
+CREATE TEMP TABLE _expected_fk (
   child_table text NOT NULL,
   child_columns text[] NOT NULL,
   parent_table text NOT NULL,
   parent_columns text[] NOT NULL
 ) ON COMMIT PRESERVE ROWS;
 
-INSERT INTO _d26_expected_fk VALUES ('user_roles', ARRAY['user_id']::text[], 'users', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('user_roles', ARRAY['role_id']::text[], 'roles', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('role_permissions', ARRAY['role_id']::text[], 'roles', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('role_permissions', ARRAY['permission_id']::text[], 'permissions', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('refresh_sessions', ARRAY['user_id']::text[], 'users', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('refresh_sessions', ARRAY['replaced_by_session_id']::text[], 'refresh_sessions', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('supplier_contacts', ARRAY['supplier_id']::text[], 'suppliers', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('products', ARRAY['category_id']::text[], 'categories', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('supplier_products', ARRAY['supplier_id']::text[], 'suppliers', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('supplier_products', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_requisitions', ARRAY['requester_id']::text[], 'users', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_requisition_items', ARRAY['purchase_requisition_id']::text[], 'purchase_requisitions', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_requisition_items', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_orders', ARRAY['purchase_requisition_id']::text[], 'purchase_requisitions', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_orders', ARRAY['supplier_id']::text[], 'suppliers', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_order_items', ARRAY['purchase_order_id', 'purchase_requisition_id', 'supplier_id']::text[], 'purchase_orders', ARRAY['id', 'purchase_requisition_id', 'supplier_id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_order_items', ARRAY['purchase_requisition_id', 'product_id']::text[], 'purchase_requisition_items', ARRAY['purchase_requisition_id', 'product_id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_order_items', ARRAY['supplier_id', 'product_id']::text[], 'supplier_products', ARRAY['supplier_id', 'product_id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_order_items', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_order_approvals', ARRAY['purchase_order_id']::text[], 'purchase_orders', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('purchase_order_approvals', ARRAY['approver_id']::text[], 'users', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('goods_receipts', ARRAY['purchase_order_id']::text[], 'purchase_orders', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('goods_receipts', ARRAY['received_by']::text[], 'users', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('goods_receipt_items', ARRAY['goods_receipt_id', 'purchase_order_id']::text[], 'goods_receipts', ARRAY['id', 'purchase_order_id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('goods_receipt_items', ARRAY['purchase_order_id', 'product_id']::text[], 'purchase_order_items', ARRAY['purchase_order_id', 'product_id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('goods_receipt_items', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('inventory_balances', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('inventory_movements', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('inventory_movements', ARRAY['goods_receipt_item_id']::text[], 'goods_receipt_items', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('inventory_movements', ARRAY['performed_by']::text[], 'users', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('inventory_movements', ARRAY['goods_receipt_item_id', 'product_id']::text[], 'goods_receipt_items', ARRAY['id', 'product_id']::text[]);
-INSERT INTO _d26_expected_fk VALUES ('audit_logs', ARRAY['actor_id']::text[], 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('user_roles', ARRAY['user_id']::text[], 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('user_roles', ARRAY['role_id']::text[], 'roles', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('role_permissions', ARRAY['role_id']::text[], 'roles', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('role_permissions', ARRAY['permission_id']::text[], 'permissions', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('refresh_sessions', ARRAY['user_id']::text[], 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('refresh_sessions', ARRAY['replaced_by_session_id']::text[], 'refresh_sessions', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('supplier_contacts', ARRAY['supplier_id']::text[], 'suppliers', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('products', ARRAY['category_id']::text[], 'categories', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('supplier_products', ARRAY['supplier_id']::text[], 'suppliers', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('supplier_products', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_requisitions', ARRAY['requester_id']::text[], 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_requisition_items', ARRAY['purchase_requisition_id']::text[], 'purchase_requisitions', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_requisition_items', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_orders', ARRAY['purchase_requisition_id']::text[], 'purchase_requisitions', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_orders', ARRAY['supplier_id']::text[], 'suppliers', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_orders', ARRAY['created_by_id']::text[], 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_order_items', ARRAY['purchase_order_id', 'purchase_requisition_id', 'supplier_id']::text[], 'purchase_orders', ARRAY['id', 'purchase_requisition_id', 'supplier_id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_order_items', ARRAY['purchase_requisition_id', 'product_id']::text[], 'purchase_requisition_items', ARRAY['purchase_requisition_id', 'product_id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_order_items', ARRAY['supplier_id', 'product_id']::text[], 'supplier_products', ARRAY['supplier_id', 'product_id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_order_items', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_order_approvals', ARRAY['purchase_order_id']::text[], 'purchase_orders', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('purchase_order_approvals', ARRAY['approver_id']::text[], 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('goods_receipts', ARRAY['purchase_order_id']::text[], 'purchase_orders', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('goods_receipts', ARRAY['received_by']::text[], 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('goods_receipt_items', ARRAY['goods_receipt_id', 'purchase_order_id']::text[], 'goods_receipts', ARRAY['id', 'purchase_order_id']::text[]);
+INSERT INTO _expected_fk VALUES ('goods_receipt_items', ARRAY['purchase_order_id', 'product_id']::text[], 'purchase_order_items', ARRAY['purchase_order_id', 'product_id']::text[]);
+INSERT INTO _expected_fk VALUES ('goods_receipt_items', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('inventory_balances', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('inventory_movements', ARRAY['product_id']::text[], 'products', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('inventory_movements', ARRAY['goods_receipt_item_id']::text[], 'goods_receipt_items', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('inventory_movements', ARRAY['performed_by']::text[], 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_fk VALUES ('inventory_movements', ARRAY['goods_receipt_item_id', 'product_id']::text[], 'goods_receipt_items', ARRAY['id', 'product_id']::text[]);
+INSERT INTO _expected_fk VALUES ('audit_logs', ARRAY['actor_id']::text[], 'users', ARRAY['id']::text[]);
 
-CREATE TEMP TABLE _d26_expected_key (
+CREATE TEMP TABLE _expected_key (
   key_type "char" NOT NULL,
   table_name text NOT NULL,
   columns text[] NOT NULL
 ) ON COMMIT PRESERVE ROWS;
 
-INSERT INTO _d26_expected_key VALUES ('p', 'users', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'users', ARRAY['email']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'roles', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'roles', ARRAY['name']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'permissions', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'permissions', ARRAY['code']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'user_roles', ARRAY['user_id', 'role_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'role_permissions', ARRAY['role_id', 'permission_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'refresh_sessions', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'refresh_sessions', ARRAY['token_hash']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'refresh_sessions', ARRAY['replaced_by_session_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'suppliers', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'supplier_contacts', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'categories', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'categories', ARRAY['name']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'products', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'products', ARRAY['sku']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'supplier_products', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'supplier_products', ARRAY['supplier_id', 'product_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'supplier_products', ARRAY['supplier_id', 'supplier_sku']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'purchase_requisitions', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'purchase_requisition_items', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'purchase_requisition_items', ARRAY['purchase_requisition_id', 'product_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'purchase_orders', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'purchase_orders', ARRAY['id', 'purchase_requisition_id', 'supplier_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'purchase_order_items', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'purchase_order_items', ARRAY['purchase_order_id', 'product_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'purchase_order_approvals', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'goods_receipts', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'goods_receipts', ARRAY['id', 'purchase_order_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'goods_receipt_items', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'goods_receipt_items', ARRAY['goods_receipt_id', 'product_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'goods_receipt_items', ARRAY['id', 'product_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'inventory_balances', ARRAY['product_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'inventory_movements', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'inventory_movements', ARRAY['goods_receipt_item_id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'idempotency_records', ARRAY['id']::text[]);
-INSERT INTO _d26_expected_key VALUES ('u', 'idempotency_records', ARRAY['operation', 'idempotency_key']::text[]);
-INSERT INTO _d26_expected_key VALUES ('p', 'audit_logs', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'users', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'users', ARRAY['email']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'roles', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'roles', ARRAY['name']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'permissions', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'permissions', ARRAY['code']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'user_roles', ARRAY['user_id', 'role_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'role_permissions', ARRAY['role_id', 'permission_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'refresh_sessions', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'refresh_sessions', ARRAY['token_hash']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'refresh_sessions', ARRAY['replaced_by_session_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'suppliers', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'supplier_contacts', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'categories', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'categories', ARRAY['name']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'products', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'products', ARRAY['sku']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'supplier_products', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'supplier_products', ARRAY['supplier_id', 'product_id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'supplier_products', ARRAY['supplier_id', 'supplier_sku']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'purchase_requisitions', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'purchase_requisition_items', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'purchase_requisition_items', ARRAY['purchase_requisition_id', 'product_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'purchase_orders', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'purchase_orders', ARRAY['id', 'purchase_requisition_id', 'supplier_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'purchase_order_items', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'purchase_order_items', ARRAY['purchase_order_id', 'product_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'purchase_order_approvals', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'goods_receipts', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'goods_receipts', ARRAY['id', 'purchase_order_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'goods_receipt_items', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'goods_receipt_items', ARRAY['goods_receipt_id', 'product_id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'goods_receipt_items', ARRAY['id', 'product_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'inventory_balances', ARRAY['product_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'inventory_movements', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'inventory_movements', ARRAY['goods_receipt_item_id']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'idempotency_records', ARRAY['id']::text[]);
+INSERT INTO _expected_key VALUES ('u', 'idempotency_records', ARRAY['operation', 'idempotency_key']::text[]);
+INSERT INTO _expected_key VALUES ('p', 'audit_logs', ARRAY['id']::text[]);
 
-CREATE TEMP TABLE _d26_expected_check (
+CREATE TEMP TABLE _expected_check (
   table_name text NOT NULL,
   constraint_name text NOT NULL
 ) ON COMMIT PRESERVE ROWS;
 
-INSERT INTO _d26_expected_check VALUES ('users', 'chk_users_email_not_blank');
-INSERT INTO _d26_expected_check VALUES ('users', 'chk_users_password_hash_not_blank');
-INSERT INTO _d26_expected_check VALUES ('roles', 'chk_roles_name_not_blank');
-INSERT INTO _d26_expected_check VALUES ('permissions', 'chk_permissions_code_not_blank');
-INSERT INTO _d26_expected_check VALUES ('refresh_sessions', 'chk_refresh_sessions_token_hash_not_blank');
-INSERT INTO _d26_expected_check VALUES ('refresh_sessions', 'chk_refresh_sessions_expiry_after_creation');
-INSERT INTO _d26_expected_check VALUES ('refresh_sessions', 'chk_refresh_sessions_not_replaced_by_self');
-INSERT INTO _d26_expected_check VALUES ('suppliers', 'chk_suppliers_name_not_blank');
-INSERT INTO _d26_expected_check VALUES ('supplier_contacts', 'chk_supplier_contacts_name_not_blank');
-INSERT INTO _d26_expected_check VALUES ('supplier_contacts', 'chk_supplier_contacts_email_not_blank');
-INSERT INTO _d26_expected_check VALUES ('supplier_contacts', 'chk_supplier_contacts_phone_not_blank');
-INSERT INTO _d26_expected_check VALUES ('categories', 'chk_categories_name_not_blank');
-INSERT INTO _d26_expected_check VALUES ('products', 'chk_products_sku_not_blank');
-INSERT INTO _d26_expected_check VALUES ('products', 'chk_products_name_not_blank');
-INSERT INTO _d26_expected_check VALUES ('products', 'chk_products_unit_price_non_negative');
-INSERT INTO _d26_expected_check VALUES ('supplier_products', 'chk_supplier_products_sku_not_blank');
-INSERT INTO _d26_expected_check VALUES ('supplier_products', 'chk_supplier_products_unit_price_positive');
-INSERT INTO _d26_expected_check VALUES ('purchase_requisitions', 'chk_purchase_requisitions_status');
-INSERT INTO _d26_expected_check VALUES ('purchase_requisition_items', 'chk_purchase_requisition_items_quantity_positive');
-INSERT INTO _d26_expected_check VALUES ('purchase_orders', 'chk_purchase_orders_status');
-INSERT INTO _d26_expected_check VALUES ('purchase_order_items', 'chk_purchase_order_items_quantity_positive');
-INSERT INTO _d26_expected_check VALUES ('purchase_order_items', 'chk_purchase_order_items_unit_price_positive');
-INSERT INTO _d26_expected_check VALUES ('purchase_order_approvals', 'chk_purchase_order_approvals_status');
-INSERT INTO _d26_expected_check VALUES ('goods_receipts', 'chk_goods_receipts_status');
-INSERT INTO _d26_expected_check VALUES ('goods_receipts', 'chk_goods_receipts_delivery_reference_not_blank');
-INSERT INTO _d26_expected_check VALUES ('goods_receipts', 'chk_goods_receipts_posted_at');
-INSERT INTO _d26_expected_check VALUES ('goods_receipts', 'chk_goods_receipts_posted_after_received');
-INSERT INTO _d26_expected_check VALUES ('goods_receipt_items', 'chk_goods_receipt_items_quantity_non_negative');
-INSERT INTO _d26_expected_check VALUES ('goods_receipt_items', 'chk_goods_receipt_items_quantity_received_positive');
-INSERT INTO _d26_expected_check VALUES ('inventory_balances', 'chk_inventory_balances_quantity_non_negative');
-INSERT INTO _d26_expected_check VALUES ('inventory_movements', 'chk_inventory_movements_type_and_quantity');
-INSERT INTO _d26_expected_check VALUES ('idempotency_records', 'chk_idempotency_records_operation_not_blank');
-INSERT INTO _d26_expected_check VALUES ('idempotency_records', 'chk_idempotency_records_key_not_blank');
-INSERT INTO _d26_expected_check VALUES ('idempotency_records', 'chk_idempotency_records_request_hash');
-INSERT INTO _d26_expected_check VALUES ('idempotency_records', 'chk_idempotency_records_status');
-INSERT INTO _d26_expected_check VALUES ('idempotency_records', 'chk_idempotency_records_response_status_code');
-INSERT INTO _d26_expected_check VALUES ('idempotency_records', 'chk_idempotency_records_completion');
-INSERT INTO _d26_expected_check VALUES ('idempotency_records', 'chk_idempotency_records_expiry');
-INSERT INTO _d26_expected_check VALUES ('audit_logs', 'chk_audit_logs_action_not_blank');
-INSERT INTO _d26_expected_check VALUES ('audit_logs', 'chk_audit_logs_entity_type_not_blank');
-INSERT INTO _d26_expected_check VALUES ('audit_logs', 'chk_audit_logs_entity_id_not_blank');
+INSERT INTO _expected_check VALUES ('users', 'chk_users_email_not_blank');
+INSERT INTO _expected_check VALUES ('users', 'chk_users_password_hash_not_blank');
+INSERT INTO _expected_check VALUES ('roles', 'chk_roles_name_not_blank');
+INSERT INTO _expected_check VALUES ('permissions', 'chk_permissions_code_not_blank');
+INSERT INTO _expected_check VALUES ('refresh_sessions', 'chk_refresh_sessions_token_hash_not_blank');
+INSERT INTO _expected_check VALUES ('refresh_sessions', 'chk_refresh_sessions_expiry_after_creation');
+INSERT INTO _expected_check VALUES ('refresh_sessions', 'chk_refresh_sessions_not_replaced_by_self');
+INSERT INTO _expected_check VALUES ('suppliers', 'chk_suppliers_name_not_blank');
+INSERT INTO _expected_check VALUES ('supplier_contacts', 'chk_supplier_contacts_name_not_blank');
+INSERT INTO _expected_check VALUES ('supplier_contacts', 'chk_supplier_contacts_email_not_blank');
+INSERT INTO _expected_check VALUES ('supplier_contacts', 'chk_supplier_contacts_phone_not_blank');
+INSERT INTO _expected_check VALUES ('categories', 'chk_categories_name_not_blank');
+INSERT INTO _expected_check VALUES ('products', 'chk_products_sku_not_blank');
+INSERT INTO _expected_check VALUES ('products', 'chk_products_name_not_blank');
+INSERT INTO _expected_check VALUES ('products', 'chk_products_unit_price_non_negative');
+INSERT INTO _expected_check VALUES ('supplier_products', 'chk_supplier_products_sku_not_blank');
+INSERT INTO _expected_check VALUES ('supplier_products', 'chk_supplier_products_unit_price_positive');
+INSERT INTO _expected_check VALUES ('purchase_requisitions', 'chk_purchase_requisitions_status');
+INSERT INTO _expected_check VALUES ('purchase_requisition_items', 'chk_purchase_requisition_items_quantity_positive');
+INSERT INTO _expected_check VALUES ('purchase_orders', 'chk_purchase_orders_status');
+INSERT INTO _expected_check VALUES ('purchase_order_items', 'chk_purchase_order_items_quantity_positive');
+INSERT INTO _expected_check VALUES ('purchase_order_items', 'chk_purchase_order_items_unit_price_positive');
+INSERT INTO _expected_check VALUES ('purchase_order_approvals', 'chk_purchase_order_approvals_status');
+INSERT INTO _expected_check VALUES ('goods_receipts', 'chk_goods_receipts_status');
+INSERT INTO _expected_check VALUES ('goods_receipts', 'chk_goods_receipts_delivery_reference_not_blank');
+INSERT INTO _expected_check VALUES ('goods_receipts', 'chk_goods_receipts_posted_at');
+INSERT INTO _expected_check VALUES ('goods_receipts', 'chk_goods_receipts_posted_after_received');
+INSERT INTO _expected_check VALUES ('goods_receipt_items', 'chk_goods_receipt_items_quantity_non_negative');
+INSERT INTO _expected_check VALUES ('goods_receipt_items', 'chk_goods_receipt_items_quantity_received_positive');
+INSERT INTO _expected_check VALUES ('inventory_balances', 'chk_inventory_balances_quantity_non_negative');
+INSERT INTO _expected_check VALUES ('inventory_movements', 'chk_inventory_movements_type_and_quantity');
+INSERT INTO _expected_check VALUES ('idempotency_records', 'chk_idempotency_records_operation_not_blank');
+INSERT INTO _expected_check VALUES ('idempotency_records', 'chk_idempotency_records_key_not_blank');
+INSERT INTO _expected_check VALUES ('idempotency_records', 'chk_idempotency_records_request_hash');
+INSERT INTO _expected_check VALUES ('idempotency_records', 'chk_idempotency_records_status');
+INSERT INTO _expected_check VALUES ('idempotency_records', 'chk_idempotency_records_response_status_code');
+INSERT INTO _expected_check VALUES ('idempotency_records', 'chk_idempotency_records_completion');
+INSERT INTO _expected_check VALUES ('idempotency_records', 'chk_idempotency_records_expiry');
+INSERT INTO _expected_check VALUES ('audit_logs', 'chk_audit_logs_action_not_blank');
+INSERT INTO _expected_check VALUES ('audit_logs', 'chk_audit_logs_entity_type_not_blank');
+INSERT INTO _expected_check VALUES ('audit_logs', 'chk_audit_logs_entity_id_not_blank');
 
 DO $$
 DECLARE
@@ -148,7 +149,7 @@ BEGIN
       array_to_string(e.child_columns, ','), e.parent_table,
       array_to_string(e.parent_columns, ',')), E'\n')
     INTO missing
-  FROM _d26_expected_fk e
+  FROM _expected_fk e
   WHERE NOT EXISTS (
     SELECT 1
     FROM pg_constraint c
@@ -188,7 +189,7 @@ BEGIN
   -- separately so valid Prisma-generated uniqueness is not reported missing.
   SELECT string_agg(format('PK %s(%s)', e.table_name, array_to_string(e.columns, ',')), E'\n')
     INTO missing
-  FROM _d26_expected_key e
+  FROM _expected_key e
   WHERE e.key_type = 'p'
     AND NOT EXISTS (
       SELECT 1
@@ -216,7 +217,7 @@ BEGIN
   -- the intentionally partial supplier-contact index is checked separately.
   SELECT string_agg(format('UNIQUE INDEX %s(%s)', e.table_name, array_to_string(e.columns, ',')), E'\n')
     INTO missing
-  FROM _d26_expected_key e
+  FROM _expected_key e
   WHERE e.key_type = 'u'
     AND NOT EXISTS (
       SELECT 1
@@ -246,7 +247,7 @@ BEGIN
   -- Named CHECK constraints must exist and be validated.
   SELECT string_agg(format('%s.%s', e.table_name, e.constraint_name), E'\n')
     INTO missing
-  FROM _d26_expected_check e
+  FROM _expected_check e
   WHERE NOT EXISTS (
     SELECT 1
     FROM pg_constraint c
@@ -290,22 +291,65 @@ DECLARE
   permission_count integer;
   grant_count integer;
 BEGIN
-  SELECT count(*) INTO role_count FROM roles;
-  SELECT count(*) INTO permission_count FROM permissions;
-  SELECT count(*) INTO grant_count FROM role_permissions;
+  SELECT count(*)
+  INTO role_count
+  FROM roles
+  WHERE name IN ('admin', 'buyer', 'approver', 'warehouse');
 
-  IF role_count <> 6 OR permission_count <> 19 OR grant_count <> 46 THEN
-    RAISE EXCEPTION 'Prisma schema verification failed: seed counts are roles %, permissions %, role-permission grants %; expected 6, 19, 46',
+  SELECT count(*)
+  INTO permission_count
+  FROM permissions
+  WHERE code IN (
+    'users.manage',
+    'roles.manage',
+    'suppliers.read',
+    'suppliers.manage',
+    'catalog.read',
+    'catalog.manage',
+    'requisitions.create',
+    'requisitions.read.own',
+    'requisitions.read.all',
+    'requisitions.submit',
+    'purchase_orders.read',
+    'purchase_orders.manage',
+    'purchase_orders.approve',
+    'goods_receipts.read',
+    'goods_receipts.create',
+    'goods_receipts.post',
+    'inventory.read',
+    'inventory.adjust',
+    'audit.read'
+  );
+
+  SELECT count(*)
+  INTO grant_count
+  FROM role_permissions AS rp
+  JOIN roles AS r ON r.id = rp.role_id
+  WHERE r.name IN ('admin', 'buyer', 'approver', 'warehouse');
+
+  IF role_count <> 4 OR permission_count <> 19 OR grant_count <> 37 THEN
+    RAISE EXCEPTION 'Prisma schema verification failed: seed counts are roles %, permissions %, role-permission grants %; expected 4, 19, 37',
       role_count, permission_count, grant_count;
   END IF;
 END $$;
 
-SELECT 'PASS' AS d26_t5_status,
-       (SELECT count(*) FROM _d26_expected_fk) AS expected_foreign_keys_checked,
-       (SELECT count(*) FROM _d26_expected_key WHERE key_type = 'p') AS primary_keys_checked,
-       (SELECT count(*) FROM _d26_expected_key WHERE key_type = 'u') AS unique_indexes_checked,
-       (SELECT count(*) FROM _d26_expected_check) AS check_constraints_checked,
+SELECT 'PASS' AS verification_status,
+       (SELECT count(*) FROM _expected_fk) AS expected_foreign_keys_checked,
+       (SELECT count(*) FROM _expected_key WHERE key_type = 'p') AS primary_keys_checked,
+       (SELECT count(*) FROM _expected_key WHERE key_type = 'u') AS unique_indexes_checked,
+       (SELECT count(*) FROM _expected_check) AS check_constraints_checked,
        'uq_supplier_contacts_one_primary_per_supplier' AS partial_unique_index_checked,
-       (SELECT count(*) FROM roles) AS seeded_roles,
-       (SELECT count(*) FROM permissions) AS seeded_permissions,
-       (SELECT count(*) FROM role_permissions) AS seeded_role_permission_grants;
+       (SELECT count(*) FROM roles
+        WHERE name IN ('admin', 'buyer', 'approver', 'warehouse')) AS baseline_roles,
+       (SELECT count(*) FROM permissions
+        WHERE code IN (
+          'users.manage', 'roles.manage', 'suppliers.read', 'suppliers.manage',
+          'catalog.read', 'catalog.manage', 'requisitions.create',
+          'requisitions.read.own', 'requisitions.read.all', 'requisitions.submit',
+          'purchase_orders.read', 'purchase_orders.manage', 'purchase_orders.approve',
+          'goods_receipts.read', 'goods_receipts.create', 'goods_receipts.post',
+          'inventory.read', 'inventory.adjust', 'audit.read'
+        )) AS baseline_permissions,
+       (SELECT count(*) FROM role_permissions AS rp
+        JOIN roles AS r ON r.id = rp.role_id
+        WHERE r.name IN ('admin', 'buyer', 'approver', 'warehouse')) AS baseline_role_permission_grants;
