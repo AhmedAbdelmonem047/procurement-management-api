@@ -8,18 +8,20 @@ import {
 } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
-import { PrismaService } from "../src/prisma/prisma.service.js";
+import type { PrismaService } from "../src/prisma/prisma.service.js";
 import { SuppliersService } from "../src/modules/suppliers/suppliers.service.js";
 import { SupplierProductsService } from "../src/modules/suppliers/supplier-products.service.js";
 import { CategoriesService } from "../src/modules/products/categories.service.js";
 import { ProductsService } from "../src/modules/products/products.service.js";
 import { CreateSupplierDto } from "../src/modules/suppliers/dto/create-supplier.dto.js";
 import { CreateProductDto } from "../src/modules/products/dto/create-product.dto.js";
+import { UpdateProductDto } from "../src/modules/products/dto/update-product.dto.js";
 import { CreateSupplierProductDto } from "../src/modules/suppliers/dto/create-supplier-product.dto.js";
 import {
   getPaginationWindow,
   toPaginatedResult,
 } from "../src/common/utils/pagination.js";
+import { createPrismaTestingService } from "./helpers/testing-module.js";
 
 function prismaStub(value: Record<string, unknown>): PrismaService {
   return value as unknown as PrismaService;
@@ -27,7 +29,8 @@ function prismaStub(value: Record<string, unknown>): PrismaService {
 
 test("supplier create trims the supplier name and creates nested contacts", async () => {
   let createArgs: Record<string, any> | undefined;
-  const service = new SuppliersService(
+  const service = await createPrismaTestingService(
+    SuppliersService,
     prismaStub({
       supplier: {
         create: async (args: Record<string, any>) => {
@@ -63,7 +66,8 @@ test("supplier create trims the supplier name and creates nested contacts", asyn
 
 test("supplier create rejects more than one primary contact before writing", async () => {
   let writes = 0;
-  const service = new SuppliersService(
+  const service = await createPrismaTestingService(
+    SuppliersService,
     prismaStub({
       supplier: {
         create: async () => {
@@ -106,7 +110,8 @@ test("creating a primary supplier contact clears the previous primary in the sam
       },
     },
   };
-  const service = new SuppliersService(
+  const service = await createPrismaTestingService(
+    SuppliersService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -141,7 +146,8 @@ test("supplier contact creation rejects inactive suppliers", async () => {
       },
     },
   };
-  const service = new SuppliersService(
+  const service = await createPrismaTestingService(
+    SuppliersService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -171,7 +177,8 @@ test("category archive refuses to archive a category that contains active produc
     },
     product: { count: async () => 1 },
   };
-  const service = new CategoriesService(
+  const service = await createPrismaTestingService(
+    CategoriesService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -199,7 +206,8 @@ test("category archive soft-deletes an empty category", async () => {
     },
     product: { count: async () => 0 },
   };
-  const service = new CategoriesService(
+  const service = await createPrismaTestingService(
+    CategoriesService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -225,7 +233,8 @@ test("product create requires an active category and stores the category relatio
       },
     },
   };
-  const service = new ProductsService(
+  const service = await createPrismaTestingService(
+    ProductsService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -255,7 +264,8 @@ test("product create rejects an archived category", async () => {
       },
     },
   };
-  const service = new ProductsService(
+  const service = await createPrismaTestingService(
+    ProductsService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -290,7 +300,8 @@ test("supplier-product create stores the supplier-specific SKU and price", async
       },
     },
   };
-  const service = new SupplierProductsService(
+  const service = await createPrismaTestingService(
+    SupplierProductsService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -310,6 +321,149 @@ test("supplier-product create stores the supplier-specific SKU and price", async
     supplierSku: "NILE-PAPER-A4",
     unitPrice: 125.5,
   });
+});
+
+test("supplier deactivation soft-deletes an active supplier", async () => {
+  let updateArgs: Record<string, any> | undefined;
+  const transaction = {
+    $queryRaw: async () => [],
+    supplier: {
+      findUnique: async () => ({ id: 1n, isActive: true }),
+      update: async (args: Record<string, any>) => {
+        updateArgs = args;
+        return { id: 1n, isActive: false };
+      },
+    },
+  };
+  const service = await createPrismaTestingService(
+    SuppliersService,
+    prismaStub({
+      $transaction: async (callback: (tx: typeof transaction) => unknown) =>
+        callback(transaction),
+    }),
+  );
+
+  const deactivated = await service.deactivate(1n);
+  assert.deepEqual(updateArgs?.data, { isActive: false });
+  assert.equal((deactivated as { isActive: boolean }).isActive, false);
+});
+
+test("product update rejects moving a product into an archived category", async () => {
+  let updateCalled = false;
+  const transaction = {
+    $queryRaw: async () => [],
+    product: {
+      findUnique: async () => ({ id: 12n, isActive: true }),
+      update: async () => {
+        updateCalled = true;
+        return {};
+      },
+    },
+    category: { findUnique: async () => ({ isActive: false }) },
+  };
+  const service = await createPrismaTestingService(
+    ProductsService,
+    prismaStub({
+      $transaction: async (callback: (tx: typeof transaction) => unknown) =>
+        callback(transaction),
+    }),
+  );
+
+  await assert.rejects(
+    service.update(12n, { categoryId: "4" } as UpdateProductDto),
+    NotFoundException,
+  );
+  assert.equal(updateCalled, false);
+});
+
+test("product archive soft-deletes an active product", async () => {
+  let updateArgs: Record<string, any> | undefined;
+  const transaction = {
+    $queryRaw: async () => [],
+    product: {
+      findUnique: async () => ({ id: 12n, isActive: true }),
+      update: async (args: Record<string, any>) => {
+        updateArgs = args;
+        return { id: 12n, isActive: false };
+      },
+    },
+  };
+  const service = await createPrismaTestingService(
+    ProductsService,
+    prismaStub({
+      $transaction: async (callback: (tx: typeof transaction) => unknown) =>
+        callback(transaction),
+    }),
+  );
+
+  const archived = await service.archive(12n);
+  assert.deepEqual(updateArgs?.where, { id: 12n });
+  assert.deepEqual(updateArgs?.data, { isActive: false });
+  assert.equal((archived as { isActive: boolean }).isActive, false);
+});
+
+test("supplier-product creation rejects an inactive supplier before writing", async () => {
+  let createCalled = false;
+  const transaction = {
+    $queryRaw: async () => [],
+    supplier: { findUnique: async () => ({ isActive: false }) },
+    product: { findUnique: async () => ({ isActive: true }) },
+    supplierProduct: {
+      create: async () => {
+        createCalled = true;
+        return {};
+      },
+    },
+  };
+  const service = await createPrismaTestingService(
+    SupplierProductsService,
+    prismaStub({
+      $transaction: async (callback: (tx: typeof transaction) => unknown) =>
+        callback(transaction),
+    }),
+  );
+
+  await assert.rejects(
+    service.create(1n, {
+      productId: "12",
+      supplierSku: "NILE-PAPER-A4",
+      unitPrice: 125.5,
+    }),
+    NotFoundException,
+  );
+  assert.equal(createCalled, false);
+});
+
+test("supplier-product creation rejects an archived product before writing", async () => {
+  let createCalled = false;
+  const transaction = {
+    $queryRaw: async () => [],
+    supplier: { findUnique: async () => ({ isActive: true }) },
+    product: { findUnique: async () => ({ isActive: false }) },
+    supplierProduct: {
+      create: async () => {
+        createCalled = true;
+        return {};
+      },
+    },
+  };
+  const service = await createPrismaTestingService(
+    SupplierProductsService,
+    prismaStub({
+      $transaction: async (callback: (tx: typeof transaction) => unknown) =>
+        callback(transaction),
+    }),
+  );
+
+  await assert.rejects(
+    service.create(1n, {
+      productId: "12",
+      supplierSku: "NILE-PAPER-A4",
+      unitPrice: 125.5,
+    }),
+    NotFoundException,
+  );
+  assert.equal(createCalled, false);
 });
 
 test("pagination calculates a stable window and response metadata", () => {

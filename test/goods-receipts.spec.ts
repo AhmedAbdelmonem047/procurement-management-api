@@ -1,8 +1,11 @@
+import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { ConflictException } from "@nestjs/common";
-import type { ConfigService } from "@nestjs/config";
+import { ConfigService } from "@nestjs/config";
 import { GoodsReceiptsService } from "../src/modules/inventory/goods-receipts.service.js";
+import { PrismaService } from "../src/prisma/prisma.service.js";
+import { createTestingService } from "./helpers/testing-module.js";
 import type { CreateGoodsReceiptDto } from "../src/modules/inventory/dto/create-goods-receipt.dto.js";
 
 const basePayload: CreateGoodsReceiptDto = {
@@ -18,7 +21,7 @@ const basePayload: CreateGoodsReceiptDto = {
   ],
 };
 
-function createServiceHarness(options?: {
+async function createServiceHarness(options?: {
   previousItems?: Array<{
     productId: bigint;
     quantityAccepted: number;
@@ -199,9 +202,16 @@ function createServiceHarness(options?: {
   };
 
   return {
-    service: new GoodsReceiptsService(
-      prisma as never,
-      config as unknown as ConfigService,
+    service: await createTestingService(
+      GoodsReceiptsService,
+      [
+        { provide: PrismaService, useValue: prisma as never },
+        {
+          provide: ConfigService,
+          useValue: config as unknown as ConfigService,
+        },
+      ],
+      [PrismaService, ConfigService],
     ),
     calls,
     persisted,
@@ -211,7 +221,7 @@ function createServiceHarness(options?: {
 
 describe("Goods receipt submission", () => {
   test("posts receipt items, appends accepted inventory, updates stock, and closes the order atomically", async () => {
-    const harness = createServiceHarness();
+    const harness = await createServiceHarness();
     const result = (await harness.service.submit(
       77n,
       basePayload,
@@ -239,7 +249,7 @@ describe("Goods receipt submission", () => {
   });
 
   test("replays the stored response for an identical key and payload", async () => {
-    const harness = createServiceHarness();
+    const harness = await createServiceHarness();
     const first = await harness.service.submit(
       77n,
       basePayload,
@@ -260,7 +270,7 @@ describe("Goods receipt submission", () => {
   });
 
   test("rejects reuse of an unexpired key with a different request fingerprint", async () => {
-    const harness = createServiceHarness();
+    const harness = await createServiceHarness();
     await harness.service.submit(
       77n,
       basePayload,
@@ -290,7 +300,7 @@ describe("Goods receipt submission", () => {
   });
 
   test("rejects cumulative over-receipt beyond the configured limit", async () => {
-    const harness = createServiceHarness({
+    const harness = await createServiceHarness({
       previousItems: [
         { productId: 12n, quantityAccepted: 4, quantityRejected: 0 },
       ],
@@ -305,7 +315,7 @@ describe("Goods receipt submission", () => {
   });
 
   test("allows cumulative over-receipt on a received order only within the configured tolerance", async () => {
-    const harness = createServiceHarness({
+    const harness = await createServiceHarness({
       orderStatus: "received",
       overReceiptTolerancePercent: 20,
       previousItems: [
@@ -330,7 +340,7 @@ describe("Goods receipt submission", () => {
   });
 
   test("does not commit receipt or idempotency response when an inventory write fails", async () => {
-    const harness = createServiceHarness({ failMovementInsert: true });
+    const harness = await createServiceHarness({ failMovementInsert: true });
 
     await assert.rejects(
       harness.service.submit(77n, basePayload, 51n, "receipt-key-rollback"),
@@ -349,7 +359,7 @@ describe("Goods receipt submission", () => {
   });
 
   test("rejects a line total that would overflow the database INTEGER check", async () => {
-    const harness = createServiceHarness();
+    const harness = await createServiceHarness();
     await assert.rejects(
       harness.service.submit(
         77n,
@@ -372,7 +382,7 @@ describe("Goods receipt submission", () => {
   });
 
   test("rejects a line with no accepted or rejected quantity before opening a transaction", async () => {
-    const harness = createServiceHarness();
+    const harness = await createServiceHarness();
     await assert.rejects(
       harness.service.submit(
         77n,

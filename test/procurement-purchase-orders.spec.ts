@@ -10,15 +10,16 @@ import {
 } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
-import { PrismaService } from "../src/prisma/prisma.service.js";
+import type { PrismaService } from "../src/prisma/prisma.service.js";
 import { PurchaseOrdersService } from "../src/modules/procurement/purchase-orders.service.js";
 import { CreatePurchaseOrderDto } from "../src/modules/procurement/dto/create-purchase-order.dto.js";
+import { createPrismaTestingService } from "./helpers/testing-module.js";
 
 function prismaStub(value: Record<string, unknown>): PrismaService {
   return value as unknown as PrismaService;
 }
 
-function createServiceHarness(options?: {
+async function createServiceHarness(options?: {
   requisition?: Record<string, any> | null;
   supplier?: Record<string, any> | null;
   products?: Record<string, any>[];
@@ -162,7 +163,8 @@ function createServiceHarness(options?: {
     },
   };
 
-  const service = new PurchaseOrdersService(
+  const service = await createPrismaTestingService(
+    PurchaseOrdersService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -283,7 +285,7 @@ test("purchase-order DTO rejects duplicate lines and client-controlled prices, t
 });
 
 test("creation requires an approved requisition and copies its references and selected quantities", async () => {
-  const harness = createServiceHarness();
+  const harness = await createServiceHarness();
   const dto = {
     supplierId: "3",
     items: [
@@ -373,14 +375,14 @@ test("creation requires an approved requisition and copies its references and se
 });
 
 test("creation rejects missing requisitions and every source status other than approved", async () => {
-  const missing = createServiceHarness({ requisition: null });
+  const missing = await createServiceHarness({ requisition: null });
   await assert.rejects(
     missing.service.createFromApprovedRequisition(22n, validDto, 50n),
     NotFoundException,
   );
 
   for (const status of ["draft", "submitted", "rejected", "cancelled"]) {
-    const harness = createServiceHarness({
+    const harness = await createServiceHarness({
       requisition: {
         id: 22n,
         status,
@@ -396,7 +398,7 @@ test("creation rejects missing requisitions and every source status other than a
 });
 
 test("creation rejects an empty approved requisition", async () => {
-  const harness = createServiceHarness({
+  const harness = await createServiceHarness({
     requisition: { id: 22n, status: "approved", items: [] },
   });
   await assert.rejects(
@@ -407,7 +409,7 @@ test("creation rejects an empty approved requisition", async () => {
 
 test("creation rejects missing/inactive suppliers and products before writing", async () => {
   for (const supplier of [null, { id: 3n, isActive: false }]) {
-    const harness = createServiceHarness({ supplier });
+    const harness = await createServiceHarness({ supplier });
     await assert.rejects(
       harness.service.createFromApprovedRequisition(22n, validDto, 50n),
       NotFoundException,
@@ -415,7 +417,7 @@ test("creation rejects missing/inactive suppliers and products before writing", 
     assert.equal(harness.getCreateArgs(), undefined);
   }
 
-  const missingProduct = createServiceHarness({ products: [] });
+  const missingProduct = await createServiceHarness({ products: [] });
   await assert.rejects(
     missingProduct.service.createFromApprovedRequisition(22n, validDto, 50n),
     NotFoundException,
@@ -424,7 +426,7 @@ test("creation rejects missing/inactive suppliers and products before writing", 
 });
 
 test("creation rejects products outside the requisition or without a supplier offer", async () => {
-  const notRequested = createServiceHarness();
+  const notRequested = await createServiceHarness();
   await assert.rejects(
     notRequested.service.createFromApprovedRequisition(
       22n,
@@ -437,7 +439,7 @@ test("creation rejects products outside the requisition or without a supplier of
     BadRequestException,
   );
 
-  const noOffer = createServiceHarness({ offers: [] });
+  const noOffer = await createServiceHarness({ offers: [] });
   await assert.rejects(
     noOffer.service.createFromApprovedRequisition(22n, validDto, 50n),
     BadRequestException,
@@ -446,7 +448,7 @@ test("creation rejects products outside the requisition or without a supplier of
 });
 
 test("creation prevents total ordered quantities from exceeding the requisition", async () => {
-  const harness = createServiceHarness({
+  const harness = await createServiceHarness({
     previouslyOrderedItems: [{ productId: 12n, quantity: 10 }],
   });
   await assert.rejects(
@@ -457,7 +459,7 @@ test("creation prevents total ordered quantities from exceeding the requisition"
 });
 
 test("creation accepts the exact remaining requisition quantity", async () => {
-  const harness = createServiceHarness({
+  const harness = await createServiceHarness({
     previouslyOrderedItems: [{ productId: 12n, quantity: 10 }],
   });
   await harness.service.createFromApprovedRequisition(
@@ -472,7 +474,7 @@ test("creation accepts the exact remaining requisition quantity", async () => {
 });
 
 test("creation ignores client price fields and validates service input if DTO validation is bypassed", async () => {
-  const harness = createServiceHarness();
+  const harness = await createServiceHarness();
   await harness.service.createFromApprovedRequisition(
     22n,
     {
@@ -537,7 +539,7 @@ test("creation ignores client price fields and validates service input if DTO va
 });
 
 test("submitForApproval transitions only a draft and records its actor", async () => {
-  const harness = createServiceHarness({
+  const harness = await createServiceHarness({
     order: {
       id: 77n,
       status: "draft",
@@ -568,7 +570,7 @@ test("submitForApproval transitions only a draft and records its actor", async (
 });
 
 test("submitForApproval rejects a non-draft order", async () => {
-  const harness = createServiceHarness({
+  const harness = await createServiceHarness({
     order: { id: 77n, status: "pending_approval", items: [], approvals: [] },
   });
   await assert.rejects(
@@ -580,7 +582,7 @@ test("submitForApproval rejects a non-draft order", async () => {
 });
 
 test("approve updates the order and records approver identity and database timestamp in one transaction", async () => {
-  const harness = createServiceHarness();
+  const harness = await createServiceHarness();
   const result = (await harness.service.approve(77n, 50n)) as any;
 
   assert.deepEqual(harness.getUpdateArgs()?.data, { status: "approved" });
@@ -605,7 +607,7 @@ test("approve updates the order and records approver identity and database times
 });
 
 test("reject records the authenticated approver as an immutable decision event", async () => {
-  const harness = createServiceHarness();
+  const harness = await createServiceHarness();
   const result = (await harness.service.reject(77n, 51n)) as any;
 
   assert.deepEqual(harness.getUpdateArgs()?.data, { status: "rejected" });
@@ -623,7 +625,7 @@ test("reject records the authenticated approver as an immutable decision event",
 });
 
 test("approval/rejection reject invalid states, missing orders, and inactive approvers", async () => {
-  const invalidState = createServiceHarness({
+  const invalidState = await createServiceHarness({
     order: { id: 77n, status: "draft", items: [], approvals: [] },
   });
   await assert.rejects(
@@ -632,10 +634,10 @@ test("approval/rejection reject invalid states, missing orders, and inactive app
   );
   assert.equal(invalidState.getApprovalArgs(), undefined);
 
-  const missing = createServiceHarness({ order: null });
+  const missing = await createServiceHarness({ order: null });
   await assert.rejects(missing.service.approve(77n, 50n), NotFoundException);
 
-  const inactive = createServiceHarness({
+  const inactive = await createServiceHarness({
     actor: { id: 50n, isActive: false },
   });
   await assert.rejects(inactive.service.reject(77n, 50n), NotFoundException);
@@ -643,14 +645,14 @@ test("approval/rejection reject invalid states, missing orders, and inactive app
 });
 
 test("conditional state update prevents a stale approval from creating a decision", async () => {
-  const harness = createServiceHarness({ transitionCount: 0 });
+  const harness = await createServiceHarness({ transitionCount: 0 });
   await assert.rejects(harness.service.approve(77n, 50n), ConflictException);
   assert.equal(harness.getApprovalArgs(), undefined);
 });
 
 test("a purchase-order creator cannot approve their own order, regardless of role", async () => {
   for (const actorId of [42n, 1n]) {
-    const harness = createServiceHarness({
+    const harness = await createServiceHarness({
       order: {
         id: 77n,
         status: "pending_approval",
@@ -681,7 +683,7 @@ test("approval is rejected for cancelled, rejected, received, closed, and other 
     "cancelled",
     "closed",
   ]) {
-    const harness = createServiceHarness({
+    const harness = await createServiceHarness({
       order: { id: 77n, status, createdById: 60n, items: [], approvals: [] },
     });
     await assert.rejects(harness.service.approve(77n, 50n), ConflictException);
@@ -692,7 +694,7 @@ test("approval is rejected for cancelled, rejected, received, closed, and other 
 });
 
 test("cancel records the authenticated actor and previous/new status in the audit log", async () => {
-  const harness = createServiceHarness({
+  const harness = await createServiceHarness({
     order: {
       id: 77n,
       status: "approved",
@@ -722,14 +724,14 @@ test("cancel rejects terminal/issued states and inactive actors", async () => {
     "received",
     "cancelled",
   ]) {
-    const harness = createServiceHarness({
+    const harness = await createServiceHarness({
       order: { id: 77n, status, items: [], approvals: [] },
     });
     await assert.rejects(harness.service.cancel(77n, 50n), ConflictException);
     assert.equal(harness.getAuditArgs(), undefined);
   }
 
-  const inactive = createServiceHarness({
+  const inactive = await createServiceHarness({
     actor: { id: 50n, isActive: false },
   });
   await assert.rejects(inactive.service.cancel(77n, 50n), NotFoundException);

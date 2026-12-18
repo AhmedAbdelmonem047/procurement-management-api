@@ -8,10 +8,11 @@ import {
 } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
-import { PrismaService } from "../src/prisma/prisma.service.js";
+import type { PrismaService } from "../src/prisma/prisma.service.js";
 import { CreateRequisitionDto } from "../src/modules/procurement/dto/create-requisition.dto.js";
 import { CreateRequisitionItemDto } from "../src/modules/procurement/dto/create-requisition-item.dto.js";
 import { RequisitionsService } from "../src/modules/procurement/requisitions.service.js";
+import { createPrismaTestingService } from "./helpers/testing-module.js";
 
 function prismaStub(value: Record<string, unknown>): PrismaService {
   return value as unknown as PrismaService;
@@ -124,7 +125,8 @@ test("requisition create verifies active requester/products and writes header pl
     },
   };
 
-  const service = new RequisitionsService(
+  const service = await createPrismaTestingService(
+    RequisitionsService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) => {
         transactionCalls += 1;
@@ -176,7 +178,8 @@ test("requisition create rejects an inactive requester before creating anything"
       },
     },
   };
-  const service = new RequisitionsService(
+  const service = await createPrismaTestingService(
+    RequisitionsService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -205,7 +208,8 @@ test("requisition create rejects missing or archived products before creating an
       },
     },
   };
-  const service = new RequisitionsService(
+  const service = await createPrismaTestingService(
+    RequisitionsService,
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -221,7 +225,8 @@ test("requisition create rejects missing or archived products before creating an
 
 test("service rejects duplicate or invalid lines even when DTO validation is bypassed", async () => {
   let transactionCalls = 0;
-  const service = new RequisitionsService(
+  const service = await createPrismaTestingService(
+    RequisitionsService,
     prismaStub({
       $transaction: async () => {
         transactionCalls += 1;
@@ -249,7 +254,8 @@ test("service rejects duplicate or invalid lines even when DTO validation is byp
 
 test("findOne scopes by requester when an owner ID is supplied", async () => {
   let findArgs: Record<string, any> | undefined;
-  const service = new RequisitionsService(
+  const service = await createPrismaTestingService(
+    RequisitionsService,
     prismaStub({
       purchaseRequisition: {
         findFirst: async (args: Record<string, any>) => {
@@ -266,7 +272,8 @@ test("findOne scopes by requester when an owner ID is supplied", async () => {
 });
 
 test("findOne returns not found when the requisition is absent or outside the owner scope", async () => {
-  const service = new RequisitionsService(
+  const service = await createPrismaTestingService(
+    RequisitionsService,
     prismaStub({
       purchaseRequisition: { findFirst: async () => null },
     }),
@@ -275,8 +282,9 @@ test("findOne returns not found when the requisition is absent or outside the ow
   await assert.rejects(service.findOne(31n, 7n), NotFoundException);
 });
 
-function transactionalService(transaction: Record<string, any>) {
-  return new RequisitionsService(
+async function transactionalService(transaction: Record<string, any>) {
+  return createPrismaTestingService(
+    RequisitionsService,
     prismaStub({
       $transaction: async (callback: (tx: any) => unknown) =>
         callback(transaction),
@@ -297,7 +305,9 @@ test("createDraft creates an empty draft for an active authenticated requester",
     },
   };
 
-  const created = await transactionalService(transaction).createDraft(7n);
+  const created = await (
+    await transactionalService(transaction)
+  ).createDraft(7n);
 
   assert.deepEqual(createArgs?.data, { requesterId: 7n });
   assert.equal((created as { status: string }).status, "draft");
@@ -318,7 +328,7 @@ test("createDraft rejects inactive requesters without creating a requisition", a
   };
 
   await assert.rejects(
-    transactionalService(transaction).createDraft(7n),
+    (await transactionalService(transaction)).createDraft(7n),
     NotFoundException,
   );
   assert.equal(createCalled, false);
@@ -349,7 +359,9 @@ test("addItem locks an owned draft, validates the product and creates a line", a
     },
   };
 
-  const result = await transactionalService(transaction).addItem(31n, 7n, {
+  const result = await (
+    await transactionalService(transaction)
+  ).addItem(31n, 7n, {
     productId: "12",
     quantity: 5,
   } as CreateRequisitionItemDto);
@@ -380,7 +392,7 @@ test("addItem rejects additions to non-draft requisitions", async () => {
   };
 
   await assert.rejects(
-    transactionalService(transaction).addItem(31n, 7n, {
+    (await transactionalService(transaction)).addItem(31n, 7n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
@@ -408,7 +420,7 @@ test("addItem rejects an inactive product and a duplicate product line", async (
   };
 
   await assert.rejects(
-    transactionalService(inactiveProductTransaction).addItem(31n, 7n, {
+    (await transactionalService(inactiveProductTransaction)).addItem(31n, 7n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
@@ -433,7 +445,7 @@ test("addItem rejects an inactive product and a duplicate product line", async (
   };
 
   await assert.rejects(
-    transactionalService(duplicateTransaction).addItem(31n, 7n, {
+    (await transactionalService(duplicateTransaction)).addItem(31n, 7n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
@@ -444,7 +456,8 @@ test("addItem rejects an inactive product and a duplicate product line", async (
 
 test("addItem rejects invalid item data even when DTO validation is bypassed", async () => {
   let transactionCalls = 0;
-  const service = new RequisitionsService(
+  const service = await createPrismaTestingService(
+    RequisitionsService,
     prismaStub({
       $transaction: async () => {
         transactionCalls += 1;
@@ -489,7 +502,7 @@ test("addItem enforces the 100-line maximum", async () => {
   };
 
   await assert.rejects(
-    transactionalService(transaction).addItem(31n, 7n, {
+    (await transactionalService(transaction)).addItem(31n, 7n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
@@ -521,11 +534,9 @@ test("removeItem deletes only a line belonging to an owned draft", async () => {
     },
   };
 
-  const result = await transactionalService(transaction).removeItem(
-    31n,
-    91n,
-    7n,
-  );
+  const result = await (
+    await transactionalService(transaction)
+  ).removeItem(31n, 91n, 7n);
 
   assert.deepEqual(deleteArgs?.where, { id: 91n });
   assert.equal((result as { status: string }).status, "draft");
@@ -545,7 +556,11 @@ test("removeItem rejects missing lines and non-draft requisitions", async () => 
     },
   };
   await assert.rejects(
-    transactionalService(missingLineTransaction).removeItem(31n, 91n, 7n),
+    (await transactionalService(missingLineTransaction)).removeItem(
+      31n,
+      91n,
+      7n,
+    ),
     NotFoundException,
   );
 
@@ -563,7 +578,7 @@ test("removeItem rejects missing lines and non-draft requisitions", async () => 
     },
   };
   await assert.rejects(
-    transactionalService(submittedTransaction).removeItem(31n, 91n, 7n),
+    (await transactionalService(submittedTransaction)).removeItem(31n, 91n, 7n),
     ConflictException,
   );
   assert.equal(itemLookupCalled, false);
@@ -601,7 +616,9 @@ test("submit requires an owned non-empty draft and transitions it to submitted",
     },
   };
 
-  const result = await transactionalService(transaction).submit(31n, 7n);
+  const result = await (
+    await transactionalService(transaction)
+  ).submit(31n, 7n);
 
   assert.deepEqual(lockedProductIds, [12n, 18n]);
   assert.deepEqual(updateArgs?.where, {
@@ -627,7 +644,7 @@ test("submit rejects empty drafts and drafts whose products are no longer active
     purchaseRequisitionItem: { findMany: async () => [] },
   };
   await assert.rejects(
-    transactionalService(emptyTransaction).submit(31n, 7n),
+    (await transactionalService(emptyTransaction)).submit(31n, 7n),
     BadRequestException,
   );
   assert.equal(updateCalled, false);
@@ -647,7 +664,7 @@ test("submit rejects empty drafts and drafts whose products are no longer active
     product: { findMany: async () => [{ id: 12n, isActive: false }] },
   };
   await assert.rejects(
-    transactionalService(inactiveProductTransaction).submit(31n, 7n),
+    (await transactionalService(inactiveProductTransaction)).submit(31n, 7n),
     NotFoundException,
   );
   assert.equal(updateCalled, false);
@@ -669,7 +686,7 @@ test("submit rejects requisitions that are already submitted or otherwise not dr
   };
 
   await assert.rejects(
-    transactionalService(transaction).submit(31n, 7n),
+    (await transactionalService(transaction)).submit(31n, 7n),
     ConflictException,
   );
   assert.equal(itemLookupCalled, false);
@@ -690,7 +707,9 @@ test("cancel changes an owned draft or submitted requisition to cancelled", asyn
       },
     };
 
-    const result = await transactionalService(transaction).cancel(31n, 7n);
+    const result = await (
+      await transactionalService(transaction)
+    ).cancel(31n, 7n);
 
     assert.deepEqual(updateArgs?.where, {
       id: 31n,
@@ -717,7 +736,7 @@ test("cancel rejects approved, rejected, and already-cancelled requisitions", as
     };
 
     await assert.rejects(
-      transactionalService(transaction).cancel(31n, 7n),
+      (await transactionalService(transaction)).cancel(31n, 7n),
       ConflictException,
     );
     assert.equal(updateCalled, false);
@@ -738,7 +757,7 @@ test("draft operations return not found for requisitions outside the requester's
   };
 
   await assert.rejects(
-    transactionalService(transaction).addItem(31n, 99n, {
+    (await transactionalService(transaction)).addItem(31n, 99n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
