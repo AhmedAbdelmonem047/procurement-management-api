@@ -20,6 +20,23 @@ Use PostgreSQL as the source of truth for procurement data. Start with four core
 - Supplier-to-product sourcing is expected to become many-to-many through a future `supplier_products` table, which can hold supplier-specific product codes and prices. It is intentionally outside the first four-table exercise.
 - Users will later connect to role and permission records for authorization; detailed RBAC tables are part of the expanded application schema.
 
+## Supplier–Product Relationship
+
+Suppliers and products have a many-to-many relationship
+implemented through the `supplier_products` associative table.
+
+- One supplier can offer multiple products.
+- One product can be offered by multiple suppliers.
+- Each association stores a supplier-specific SKU and price.
+- `(supplier_id, product_id)` is unique.
+- `(supplier_id, supplier_sku)` is unique.
+- Supplier-specific prices must be greater than zero.
+- Foreign keys use ON UPDATE CASCADE and ON DELETE RESTRICT.
+
+The `products.unit_price` field represents a product-level
+price, while `supplier_products.unit_price` represents
+the price offered by a particular supplier.
+
 ## Integrity and modelling rules
 
 - Use primary keys for every table and foreign keys for relationships.

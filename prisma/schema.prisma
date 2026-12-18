@@ -1,0 +1,430 @@
+// Prisma ORM 7 schema for the Procurement Management API.
+// DATABASE_URL is configured in prisma.config.ts (Prisma 7 configuration).
+//
+// The database/sql-practice scripts remain historical learning material.
+// This schema is the starting point for the application's Prisma migrations.
+// PostgreSQL CHECK constraints are not expressible in this Prisma schema;
+// they must be carried into the first migration as explicit SQL constraints.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// -----------------------------------------------------------------------------
+// Authentication and RBAC
+// -----------------------------------------------------------------------------
+
+model User {
+  id           BigInt   @id(map: "pk_users") @default(autoincrement()) @db.BigInt
+  email        String   @unique(map: "uq_users_email") @db.VarChar(254)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userRoles             UserRole[]
+  refreshSessions       RefreshSession[]
+  requestedRequisitions PurchaseRequisition[] @relation("RequisitionRequester")
+  createdPurchaseOrders PurchaseOrder[]       @relation("PurchaseOrderCreator")
+  approvalDecisions     Approval[]            @relation("ApprovalApprover")
+  receivedGoods         GoodsReceipt[]        @relation("GoodsReceiptReceiver")
+  inventoryMovements    InventoryMovement[]   @relation("InventoryMovementActor")
+  auditLogs             AuditLog[]            @relation("AuditLogActor")
+
+  @@map("users")
+}
+
+model Role {
+  id          BigInt   @id(map: "pk_roles") @default(autoincrement()) @db.BigInt
+  name        String   @unique(map: "uq_roles_name") @db.VarChar(80)
+  description String?  @db.Text
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          BigInt   @id(map: "pk_permissions") @default(autoincrement()) @db.BigInt
+  code        String   @unique(map: "uq_permissions_code") @db.VarChar(120)
+  description String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+// Explicit join models keep assignment metadata and make the RBAC relations
+// easy to query without an implicit Prisma many-to-many table.
+model UserRole {
+  userId    BigInt   @map("user_id") @db.BigInt
+  roleId    BigInt   @map("role_id") @db.BigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, roleId], map: "pk_user_roles")
+  @@index([roleId], map: "idx_user_roles_role_id")
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       BigInt   @map("role_id") @db.BigInt
+  permissionId BigInt   @map("permission_id") @db.BigInt
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([roleId, permissionId], map: "pk_role_permissions")
+  @@index([permissionId], map: "idx_role_permissions_permission_id")
+  @@map("role_permissions")
+}
+
+model RefreshSession {
+  id                  BigInt    @id(map: "pk_refresh_sessions") @default(autoincrement()) @db.BigInt
+  userId              BigInt    @map("user_id") @db.BigInt
+  tokenHash           String    @unique(map: "uq_refresh_sessions_token_hash") @map("token_hash") @db.VarChar(255)
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedBySessionId BigInt?   @unique(map: "uq_refresh_sessions_replaced_by_session_id") @map("replaced_by_session_id") @db.BigInt
+  userAgent           String?   @map("user_agent") @db.VarChar(512)
+  ipAddress           String?   @map("ip_address") @db.Inet
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  // The old session points to the new session created during rotation.
+  replacedBySession RefreshSession? @relation("RefreshSessionRotation", fields: [replacedBySessionId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  replacesSession   RefreshSession? @relation("RefreshSessionRotation")
+
+  @@index([userId, expiresAt], map: "idx_refresh_sessions_user_expires_at")
+  @@index([userId, revokedAt], map: "idx_refresh_sessions_user_revoked_at")
+  @@map("refresh_sessions")
+}
+
+// -----------------------------------------------------------------------------
+// Supplier and product catalogue
+// -----------------------------------------------------------------------------
+
+model Supplier {
+  id        BigInt   @id(map: "pk_suppliers") @default(autoincrement()) @db.BigInt
+  name      String   @db.VarChar(150)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  contacts         SupplierContact[]
+  supplierProducts SupplierProduct[]
+  purchaseOrders   PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+// Supplier contact data is separated from suppliers so a supplier can have
+// multiple named contacts. This replaces the SQL-practice table's single
+// contact_email/contact_phone pair in the application schema.
+model SupplierContact {
+  id         BigInt   @id(map: "pk_supplier_contacts") @default(autoincrement()) @db.BigInt
+  supplierId BigInt   @map("supplier_id") @db.BigInt
+  name       String   @db.VarChar(150)
+  email      String?  @db.VarChar(254)
+  phone      String?  @db.VarChar(30)
+  jobTitle   String?  @map("job_title") @db.VarChar(100)
+  isPrimary  Boolean  @default(false) @map("is_primary")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([supplierId], map: "idx_supplier_contacts_supplier_id")
+  @@index([supplierId, isPrimary], map: "idx_supplier_contacts_supplier_primary")
+  @@map("supplier_contacts")
+}
+
+model Category {
+  id          BigInt  @id(map: "pk_categories") @default(autoincrement()) @db.BigInt
+  name        String  @unique(map: "uq_categories_name") @db.VarChar(150)
+  description String? @db.Text
+  isActive    Boolean @default(true) @map("is_active")
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id         BigInt   @id(map: "pk_products") @default(autoincrement()) @db.BigInt
+  sku        String   @unique(map: "uq_products_sku") @db.VarChar(64)
+  name       String   @db.VarChar(200)
+  categoryId BigInt   @map("category_id") @db.BigInt
+  unitPrice  Decimal  @map("unit_price") @db.Decimal(12, 2)
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category           Category                  @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  supplierProducts   SupplierProduct[]
+  requisitionItems   PurchaseRequisitionItem[]
+  purchaseOrderItems PurchaseOrderItem[]
+  goodsReceiptItems  GoodsReceiptItem[]
+  inventoryBalance   InventoryBalance?
+  inventoryMovements InventoryMovement[]
+
+  @@index([categoryId], map: "idx_products_category_id")
+  @@map("products")
+}
+
+model SupplierProduct {
+  id          BigInt   @id(map: "pk_supplier_products") @default(autoincrement()) @db.BigInt
+  supplierId  BigInt   @map("supplier_id") @db.BigInt
+  productId   BigInt   @map("product_id") @db.BigInt
+  supplierSku String   @map("supplier_sku") @db.VarChar(64)
+  unitPrice   Decimal  @map("unit_price") @db.Decimal(12, 2)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  supplier           Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product            Product             @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  purchaseOrderItems PurchaseOrderItem[]
+
+  @@unique([supplierId, productId], map: "uq_supplier_products_supplier_product")
+  @@unique([supplierId, supplierSku], map: "uq_supplier_products_supplier_sku")
+  @@index([productId], map: "idx_supplier_products_product_id")
+  @@map("supplier_products")
+}
+
+// -----------------------------------------------------------------------------
+// Requisitions and purchase orders
+// -----------------------------------------------------------------------------
+
+model PurchaseRequisition {
+  id          BigInt   @id(map: "pk_purchase_requisitions") @default(autoincrement()) @db.BigInt
+  requesterId BigInt   @map("requester_id") @db.BigInt
+  status      String   @default("draft") @db.VarChar(20)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  requester      User                      @relation("RequisitionRequester", fields: [requesterId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  items          PurchaseRequisitionItem[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([requesterId], map: "idx_purchase_requisitions_requester_id")
+  @@index([status], map: "idx_purchase_requisitions_status")
+  @@map("purchase_requisitions")
+}
+
+model PurchaseRequisitionItem {
+  id                    BigInt @id(map: "pk_purchase_requisition_items") @default(autoincrement()) @db.BigInt
+  purchaseRequisitionId BigInt @map("purchase_requisition_id") @db.BigInt
+  productId             BigInt @map("product_id") @db.BigInt
+  quantity              Int    @db.Integer
+
+  purchaseRequisition PurchaseRequisition @relation(fields: [purchaseRequisitionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  product             Product             @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  purchaseOrderItems  PurchaseOrderItem[]
+
+  @@unique([purchaseRequisitionId, productId], map: "uq_purchase_requisition_items_requisition_product")
+  @@index([productId], map: "idx_purchase_requisition_items_product_id")
+  @@map("purchase_requisition_items")
+}
+
+model PurchaseOrder {
+  id                    BigInt   @id(map: "pk_purchase_orders") @default(autoincrement()) @db.BigInt
+  purchaseRequisitionId BigInt   @map("purchase_requisition_id") @db.BigInt
+  supplierId            BigInt   @map("supplier_id") @db.BigInt
+  createdById           BigInt?  @map("created_by_id") @db.BigInt
+  status                String   @default("draft") @db.VarChar(24)
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  purchaseRequisition PurchaseRequisition @relation(fields: [purchaseRequisitionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  supplier            Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdBy           User?               @relation("PurchaseOrderCreator", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_purchase_orders_created_by_user")
+  items               PurchaseOrderItem[]
+  approvals           Approval[]
+  goodsReceipts       GoodsReceipt[]
+
+  // This compound unique key is referenced by PurchaseOrderItem so its line
+  // context (order + requisition + supplier) cannot diverge from the header.
+  @@unique([id, purchaseRequisitionId, supplierId], map: "uq_purchase_orders_id_requisition_supplier")
+  @@index([purchaseRequisitionId], map: "idx_purchase_orders_requisition_id")
+  @@index([supplierId], map: "idx_purchase_orders_supplier_id")
+  @@index([createdById], map: "idx_purchase_orders_created_by_id")
+  @@index([status], map: "idx_purchase_orders_status")
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id                    BigInt  @id(map: "pk_purchase_order_items") @default(autoincrement()) @db.BigInt
+  purchaseOrderId       BigInt  @map("purchase_order_id") @db.BigInt
+  purchaseRequisitionId BigInt  @map("purchase_requisition_id") @db.BigInt
+  supplierId            BigInt  @map("supplier_id") @db.BigInt
+  productId             BigInt  @map("product_id") @db.BigInt
+  quantity              Int     @db.Integer
+  unitPrice             Decimal @map("unit_price") @db.Decimal(12, 2)
+
+  purchaseOrder     PurchaseOrder           @relation(fields: [purchaseOrderId, purchaseRequisitionId, supplierId], references: [id, purchaseRequisitionId, supplierId], onDelete: Cascade, onUpdate: Cascade)
+  requisitionItem   PurchaseRequisitionItem @relation(fields: [purchaseRequisitionId, productId], references: [purchaseRequisitionId, productId], onDelete: Restrict, onUpdate: Cascade)
+  supplierProduct   SupplierProduct         @relation(fields: [supplierId, productId], references: [supplierId, productId], onDelete: Restrict, onUpdate: Cascade)
+  product           Product                 @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  goodsReceiptItems GoodsReceiptItem[]
+
+  @@unique([purchaseOrderId, productId], map: "uq_purchase_order_items_order_product")
+  @@index([purchaseRequisitionId, productId], map: "idx_purchase_order_items_requisition_product")
+  @@index([supplierId, productId], map: "idx_purchase_order_items_supplier_product")
+  @@index([productId], map: "idx_purchase_order_items_product_id")
+  @@map("purchase_order_items")
+}
+
+model Approval {
+  id              BigInt   @id(map: "pk_purchase_order_approvals") @default(autoincrement()) @db.BigInt
+  purchaseOrderId BigInt   @map("purchase_order_id") @db.BigInt
+  approverId      BigInt   @map("approver_id") @db.BigInt
+  status          String   @db.VarChar(20)
+  decidedAt       DateTime @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  approver      User          @relation("ApprovalApprover", fields: [approverId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([purchaseOrderId, decidedAt(sort: Desc), id(sort: Desc)], map: "idx_purchase_order_approvals_order_decided_at")
+  @@index([approverId], map: "idx_purchase_order_approvals_approver_id")
+  @@map("purchase_order_approvals")
+}
+
+// -----------------------------------------------------------------------------
+// Goods receiving and inventory
+// -----------------------------------------------------------------------------
+
+model GoodsReceipt {
+  id                        BigInt    @id(map: "pk_goods_receipts") @default(autoincrement()) @db.BigInt
+  purchaseOrderId           BigInt    @map("purchase_order_id") @db.BigInt
+  receivedBy                BigInt    @map("received_by") @db.BigInt
+  supplierDeliveryReference String?   @map("supplier_delivery_reference") @db.VarChar(100)
+  status                    String    @default("draft") @db.VarChar(20)
+  receivedAt                DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  postedAt                  DateTime? @map("posted_at") @db.Timestamptz(6)
+  notes                     String?   @db.Text
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  receiver      User               @relation("GoodsReceiptReceiver", fields: [receivedBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  items         GoodsReceiptItem[]
+
+  // Composite key supports receipt-item validation against the header's order.
+  @@unique([id, purchaseOrderId], map: "uq_goods_receipts_id_purchase_order")
+  @@index([purchaseOrderId, receivedAt(sort: Desc), id(sort: Desc)], map: "idx_goods_receipts_purchase_order_received_at")
+  @@index([receivedBy], map: "idx_goods_receipts_received_by")
+  @@map("goods_receipts")
+}
+
+model GoodsReceiptItem {
+  id               BigInt  @id(map: "pk_goods_receipt_items") @default(autoincrement()) @db.BigInt
+  goodsReceiptId   BigInt  @map("goods_receipt_id") @db.BigInt
+  purchaseOrderId  BigInt  @map("purchase_order_id") @db.BigInt
+  productId        BigInt  @map("product_id") @db.BigInt
+  quantityAccepted Int     @default(0) @map("quantity_accepted") @db.Integer
+  quantityRejected Int     @default(0) @map("quantity_rejected") @db.Integer
+  notes            String? @db.Text
+
+  goodsReceipt      GoodsReceipt       @relation(fields: [goodsReceiptId, purchaseOrderId], references: [id, purchaseOrderId], onDelete: Restrict, onUpdate: Cascade)
+  purchaseOrderItem PurchaseOrderItem  @relation(fields: [purchaseOrderId, productId], references: [purchaseOrderId, productId], onDelete: Restrict, onUpdate: Cascade)
+  product           Product            @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  inventoryMovement InventoryMovement?
+
+  @@unique([goodsReceiptId, productId], map: "uq_goods_receipt_items_receipt_product")
+  @@unique([id, productId], map: "uq_goods_receipt_items_id_product")
+  @@index([purchaseOrderId, productId], map: "idx_goods_receipt_items_order_product")
+  @@map("goods_receipt_items")
+}
+
+model InventoryBalance {
+  productId      BigInt   @id(map: "pk_inventory_balances") @map("product_id") @db.BigInt
+  quantityOnHand BigInt   @default(0) @map("quantity_on_hand") @db.BigInt
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@map("inventory_balances")
+}
+
+model InventoryMovement {
+  id                 BigInt   @id(map: "pk_inventory_movements") @default(autoincrement()) @db.BigInt
+  productId          BigInt   @map("product_id") @db.BigInt
+  movementType       String   @map("movement_type") @db.VarChar(20)
+  quantityDelta      BigInt   @map("quantity_delta") @db.BigInt
+  goodsReceiptItemId BigInt?  @unique(map: "uq_inventory_movements_receipt_item") @map("goods_receipt_item_id") @db.BigInt
+  performedBy        BigInt?  @map("performed_by") @db.BigInt
+  movementAt         DateTime @default(now()) @map("movement_at") @db.Timestamptz(6)
+  referenceNote      String?  @map("reference_note") @db.Text
+
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  // The optional single-column relation is Prisma-compatible. The first
+  // migration adds the stronger (goods_receipt_item_id, product_id) composite
+  // FK from the SQL-practice design as an additional SQL constraint.
+  goodsReceiptItem GoodsReceiptItem? @relation(fields: [goodsReceiptItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  actor            User?             @relation("InventoryMovementActor", fields: [performedBy], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([productId, movementAt(sort: Desc), id(sort: Desc)], map: "idx_inventory_movements_product_movement_at")
+  @@index([performedBy], map: "idx_inventory_movements_performed_by")
+  @@map("inventory_movements")
+}
+
+// -----------------------------------------------------------------------------
+// Idempotency and audit trail
+// -----------------------------------------------------------------------------
+
+model IdempotencyRecord {
+  id                 BigInt    @id(map: "pk_idempotency_records") @default(autoincrement()) @db.BigInt
+  operation          String    @db.VarChar(100)
+  idempotencyKey     String    @map("idempotency_key") @db.VarChar(255)
+  requestHash        String    @map("request_hash") @db.Char(64)
+  status             String    @default("processing") @db.VarChar(20)
+  responseStatusCode Int?      @map("response_status_code") @db.SmallInt
+  responseBody       Json?     @map("response_body") @db.JsonB
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt        DateTime? @map("completed_at") @db.Timestamptz(6)
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
+
+  // This is deliberately standalone: the SQL-practice design has no FK from
+  // an idempotency record to a user, purchase order, receipt, or other entity.
+  @@unique([operation, idempotencyKey], map: "uq_idempotency_records_operation_key")
+  @@index([expiresAt], map: "idx_idempotency_records_expires_at")
+  @@map("idempotency_records")
+}
+
+model AuditLog {
+  id         BigInt   @id(map: "pk_audit_logs") @default(autoincrement()) @db.BigInt
+  actorId    BigInt?  @map("actor_id") @db.BigInt
+  action     String   @db.VarChar(120)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String   @map("entity_id") @db.VarChar(100)
+  oldValues  Json?    @map("old_values") @db.JsonB
+  newValues  Json?    @map("new_values") @db.JsonB
+  metadata   Json?    @db.JsonB
+  ipAddress  String?  @map("ip_address") @db.Inet
+  userAgent  String?  @map("user_agent") @db.VarChar(512)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User? @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  // entityId is polymorphic by design and therefore has no FK to one table.
+  @@index([actorId, createdAt(sort: Desc)], map: "idx_audit_logs_actor_created_at")
+  @@index([entityType, entityId, createdAt(sort: Desc)], map: "idx_audit_logs_entity_created_at")
+  @@index([createdAt(sort: Desc)], map: "idx_audit_logs_created_at")
+  @@map("audit_logs")
+}

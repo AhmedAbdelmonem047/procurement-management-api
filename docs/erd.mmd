@@ -1,0 +1,229 @@
+%% Procurement Management API application ERD (Prisma ORM 7).
+%% Physical PostgreSQL table and column names are shown in snake_case.
+%% Approval maps to purchase_order_approvals.
+
+erDiagram
+    USERS ||--o{ USER_ROLES : has
+    ROLES ||--o{ USER_ROLES : assigned_to
+    ROLES ||--o{ ROLE_PERMISSIONS : grants
+    PERMISSIONS ||--o{ ROLE_PERMISSIONS : included_in
+    USERS ||--o{ REFRESH_SESSIONS : owns
+    REFRESH_SESSIONS o|--o| REFRESH_SESSIONS : replaced_by
+
+    SUPPLIERS ||--o{ SUPPLIER_CONTACTS : has
+    SUPPLIERS ||--o{ SUPPLIER_PRODUCTS : offers
+    PRODUCTS ||--o{ SUPPLIER_PRODUCTS : sourced_as
+    CATEGORIES ||--o{ PRODUCTS : classifies
+
+    USERS ||--o{ PURCHASE_REQUISITIONS : requests
+    PURCHASE_REQUISITIONS ||--o{ PURCHASE_REQUISITION_ITEMS : contains
+    PRODUCTS ||--o{ PURCHASE_REQUISITION_ITEMS : requested_as
+    PURCHASE_REQUISITIONS ||--o{ PURCHASE_ORDERS : results_in
+    SUPPLIERS ||--o{ PURCHASE_ORDERS : receives
+    USERS o|--o{ PURCHASE_ORDERS : creates
+    PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_ITEMS : contains
+    PURCHASE_REQUISITION_ITEMS ||--o{ PURCHASE_ORDER_ITEMS : fulfilled_by
+    SUPPLIER_PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : supplier_offer
+    PRODUCTS ||--o{ PURCHASE_ORDER_ITEMS : identifies
+    PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_APPROVALS : has_decisions
+    USERS ||--o{ PURCHASE_ORDER_APPROVALS : decides
+
+    PURCHASE_ORDERS ||--o{ GOODS_RECEIPTS : has_receipts
+    USERS ||--o{ GOODS_RECEIPTS : receives
+    GOODS_RECEIPTS ||--o{ GOODS_RECEIPT_ITEMS : contains
+    PURCHASE_ORDER_ITEMS ||--o{ GOODS_RECEIPT_ITEMS : received_against
+    PRODUCTS ||--o{ GOODS_RECEIPT_ITEMS : identifies
+
+    PRODUCTS ||--o| INVENTORY_BALANCES : has_balance
+    PRODUCTS ||--o{ INVENTORY_MOVEMENTS : ledger_entries
+    GOODS_RECEIPT_ITEMS ||--o| INVENTORY_MOVEMENTS : may_create_receipt_movement
+    USERS o|--o{ INVENTORY_MOVEMENTS : performs
+
+    USERS o|--o{ AUDIT_LOGS : acts_in
+
+    USERS {
+        BIGINT id PK
+        VARCHAR email UK
+        VARCHAR password_hash
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    ROLES {
+        BIGINT id PK
+        VARCHAR name UK
+        TEXT description
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    PERMISSIONS {
+        BIGINT id PK
+        VARCHAR code UK
+        TEXT description
+        TIMESTAMPTZ created_at
+    }
+    USER_ROLES {
+        BIGINT user_id PK, FK
+        BIGINT role_id PK, FK
+        TIMESTAMPTZ created_at
+    }
+    ROLE_PERMISSIONS {
+        BIGINT role_id PK, FK
+        BIGINT permission_id PK, FK
+        TIMESTAMPTZ created_at
+    }
+    REFRESH_SESSIONS {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR token_hash UK
+        TIMESTAMPTZ expires_at
+        TIMESTAMPTZ revoked_at
+        BIGINT replaced_by_session_id FK, UK
+        VARCHAR user_agent
+        INET ip_address
+        TIMESTAMPTZ created_at
+    }
+    SUPPLIERS {
+        BIGINT id PK
+        VARCHAR name
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    SUPPLIER_CONTACTS {
+        BIGINT id PK
+        BIGINT supplier_id FK
+        VARCHAR name
+        VARCHAR email
+        VARCHAR phone
+        VARCHAR job_title
+        BOOLEAN is_primary
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    CATEGORIES {
+        BIGINT id PK
+        VARCHAR name UK
+        TEXT description
+        BOOLEAN is_active
+    }
+    PRODUCTS {
+        BIGINT id PK
+        VARCHAR sku UK
+        VARCHAR name
+        BIGINT category_id FK
+        NUMERIC unit_price
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    SUPPLIER_PRODUCTS {
+        BIGINT id PK
+        BIGINT supplier_id FK
+        BIGINT product_id FK
+        VARCHAR supplier_sku
+        NUMERIC unit_price
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    PURCHASE_REQUISITIONS {
+        BIGINT id PK
+        BIGINT requester_id FK
+        VARCHAR status
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    PURCHASE_REQUISITION_ITEMS {
+        BIGINT id PK
+        BIGINT purchase_requisition_id FK
+        BIGINT product_id FK
+        INTEGER quantity
+    }
+    PURCHASE_ORDERS {
+        BIGINT id PK
+        BIGINT purchase_requisition_id FK
+        BIGINT supplier_id FK
+        BIGINT created_by_id FK
+        VARCHAR status
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    PURCHASE_ORDER_ITEMS {
+        BIGINT id PK
+        BIGINT purchase_order_id FK
+        BIGINT purchase_requisition_id FK
+        BIGINT supplier_id FK
+        BIGINT product_id FK
+        INTEGER quantity
+        NUMERIC unit_price
+    }
+    PURCHASE_ORDER_APPROVALS {
+        BIGINT id PK
+        BIGINT purchase_order_id FK
+        BIGINT approver_id FK
+        VARCHAR status
+        TIMESTAMPTZ decided_at
+    }
+    GOODS_RECEIPTS {
+        BIGINT id PK
+        BIGINT purchase_order_id FK
+        BIGINT received_by FK
+        VARCHAR supplier_delivery_reference
+        VARCHAR status
+        TIMESTAMPTZ received_at
+        TIMESTAMPTZ posted_at
+        TEXT notes
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    GOODS_RECEIPT_ITEMS {
+        BIGINT id PK
+        BIGINT goods_receipt_id FK
+        BIGINT purchase_order_id FK
+        BIGINT product_id FK
+        INTEGER quantity_accepted
+        INTEGER quantity_rejected
+        TEXT notes
+    }
+    INVENTORY_MOVEMENTS {
+        BIGINT id PK
+        BIGINT product_id FK
+        VARCHAR movement_type
+        BIGINT quantity_delta
+        BIGINT goods_receipt_item_id FK, UK
+        BIGINT performed_by FK
+        TIMESTAMPTZ movement_at
+        TEXT reference_note
+    }
+    INVENTORY_BALANCES {
+        BIGINT product_id PK, FK
+        BIGINT quantity_on_hand
+        TIMESTAMPTZ updated_at
+    }
+    IDEMPOTENCY_RECORDS {
+        BIGINT id PK
+        VARCHAR operation
+        VARCHAR idempotency_key
+        CHAR request_hash
+        VARCHAR status
+        SMALLINT response_status_code
+        JSONB response_body
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ completed_at
+        TIMESTAMPTZ expires_at
+    }
+    AUDIT_LOGS {
+        BIGINT id PK
+        BIGINT actor_id FK
+        VARCHAR action
+        VARCHAR entity_type
+        VARCHAR entity_id
+        JSONB old_values
+        JSONB new_values
+        JSONB metadata
+        INET ip_address
+        VARCHAR user_agent
+        TIMESTAMPTZ created_at
+    }
