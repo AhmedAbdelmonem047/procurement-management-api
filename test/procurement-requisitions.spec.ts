@@ -4,15 +4,15 @@ import { test } from "node:test";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
-import type { PrismaService } from "../src/prisma/prisma.service.js";
+import { PrismaService } from "../src/prisma/prisma.service.js";
 import { CreateRequisitionDto } from "../src/modules/procurement/dto/create-requisition.dto.js";
 import { CreateRequisitionItemDto } from "../src/modules/procurement/dto/create-requisition-item.dto.js";
 import { RequisitionsService } from "../src/modules/procurement/requisitions.service.js";
-import { createPrismaTestingService } from "./helpers/testing-module.js";
 
 function prismaStub(value: Record<string, unknown>): PrismaService {
   return value as unknown as PrismaService;
@@ -125,8 +125,7 @@ test("requisition create verifies active requester/products and writes header pl
     },
   };
 
-  const service = await createPrismaTestingService(
-    RequisitionsService,
+  const service = new RequisitionsService(
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) => {
         transactionCalls += 1;
@@ -178,8 +177,7 @@ test("requisition create rejects an inactive requester before creating anything"
       },
     },
   };
-  const service = await createPrismaTestingService(
-    RequisitionsService,
+  const service = new RequisitionsService(
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -208,8 +206,7 @@ test("requisition create rejects missing or archived products before creating an
       },
     },
   };
-  const service = await createPrismaTestingService(
-    RequisitionsService,
+  const service = new RequisitionsService(
     prismaStub({
       $transaction: async (callback: (tx: typeof transaction) => unknown) =>
         callback(transaction),
@@ -225,8 +222,7 @@ test("requisition create rejects missing or archived products before creating an
 
 test("service rejects duplicate or invalid lines even when DTO validation is bypassed", async () => {
   let transactionCalls = 0;
-  const service = await createPrismaTestingService(
-    RequisitionsService,
+  const service = new RequisitionsService(
     prismaStub({
       $transaction: async () => {
         transactionCalls += 1;
@@ -254,8 +250,7 @@ test("service rejects duplicate or invalid lines even when DTO validation is byp
 
 test("findOne scopes by requester when an owner ID is supplied", async () => {
   let findArgs: Record<string, any> | undefined;
-  const service = await createPrismaTestingService(
-    RequisitionsService,
+  const service = new RequisitionsService(
     prismaStub({
       purchaseRequisition: {
         findFirst: async (args: Record<string, any>) => {
@@ -272,8 +267,7 @@ test("findOne scopes by requester when an owner ID is supplied", async () => {
 });
 
 test("findOne returns not found when the requisition is absent or outside the owner scope", async () => {
-  const service = await createPrismaTestingService(
-    RequisitionsService,
+  const service = new RequisitionsService(
     prismaStub({
       purchaseRequisition: { findFirst: async () => null },
     }),
@@ -282,9 +276,8 @@ test("findOne returns not found when the requisition is absent or outside the ow
   await assert.rejects(service.findOne(31n, 7n), NotFoundException);
 });
 
-async function transactionalService(transaction: Record<string, any>) {
-  return createPrismaTestingService(
-    RequisitionsService,
+function transactionalService(transaction: Record<string, any>) {
+  return new RequisitionsService(
     prismaStub({
       $transaction: async (callback: (tx: any) => unknown) =>
         callback(transaction),
@@ -305,9 +298,7 @@ test("createDraft creates an empty draft for an active authenticated requester",
     },
   };
 
-  const created = await (
-    await transactionalService(transaction)
-  ).createDraft(7n);
+  const created = await transactionalService(transaction).createDraft(7n);
 
   assert.deepEqual(createArgs?.data, { requesterId: 7n });
   assert.equal((created as { status: string }).status, "draft");
@@ -328,7 +319,7 @@ test("createDraft rejects inactive requesters without creating a requisition", a
   };
 
   await assert.rejects(
-    (await transactionalService(transaction)).createDraft(7n),
+    transactionalService(transaction).createDraft(7n),
     NotFoundException,
   );
   assert.equal(createCalled, false);
@@ -359,9 +350,7 @@ test("addItem locks an owned draft, validates the product and creates a line", a
     },
   };
 
-  const result = await (
-    await transactionalService(transaction)
-  ).addItem(31n, 7n, {
+  const result = await transactionalService(transaction).addItem(31n, 7n, {
     productId: "12",
     quantity: 5,
   } as CreateRequisitionItemDto);
@@ -392,7 +381,7 @@ test("addItem rejects additions to non-draft requisitions", async () => {
   };
 
   await assert.rejects(
-    (await transactionalService(transaction)).addItem(31n, 7n, {
+    transactionalService(transaction).addItem(31n, 7n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
@@ -420,7 +409,7 @@ test("addItem rejects an inactive product and a duplicate product line", async (
   };
 
   await assert.rejects(
-    (await transactionalService(inactiveProductTransaction)).addItem(31n, 7n, {
+    transactionalService(inactiveProductTransaction).addItem(31n, 7n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
@@ -445,7 +434,7 @@ test("addItem rejects an inactive product and a duplicate product line", async (
   };
 
   await assert.rejects(
-    (await transactionalService(duplicateTransaction)).addItem(31n, 7n, {
+    transactionalService(duplicateTransaction).addItem(31n, 7n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
@@ -456,8 +445,7 @@ test("addItem rejects an inactive product and a duplicate product line", async (
 
 test("addItem rejects invalid item data even when DTO validation is bypassed", async () => {
   let transactionCalls = 0;
-  const service = await createPrismaTestingService(
-    RequisitionsService,
+  const service = new RequisitionsService(
     prismaStub({
       $transaction: async () => {
         transactionCalls += 1;
@@ -502,7 +490,7 @@ test("addItem enforces the 100-line maximum", async () => {
   };
 
   await assert.rejects(
-    (await transactionalService(transaction)).addItem(31n, 7n, {
+    transactionalService(transaction).addItem(31n, 7n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
@@ -534,9 +522,11 @@ test("removeItem deletes only a line belonging to an owned draft", async () => {
     },
   };
 
-  const result = await (
-    await transactionalService(transaction)
-  ).removeItem(31n, 91n, 7n);
+  const result = await transactionalService(transaction).removeItem(
+    31n,
+    91n,
+    7n,
+  );
 
   assert.deepEqual(deleteArgs?.where, { id: 91n });
   assert.equal((result as { status: string }).status, "draft");
@@ -556,11 +546,7 @@ test("removeItem rejects missing lines and non-draft requisitions", async () => 
     },
   };
   await assert.rejects(
-    (await transactionalService(missingLineTransaction)).removeItem(
-      31n,
-      91n,
-      7n,
-    ),
+    transactionalService(missingLineTransaction).removeItem(31n, 91n, 7n),
     NotFoundException,
   );
 
@@ -578,7 +564,7 @@ test("removeItem rejects missing lines and non-draft requisitions", async () => 
     },
   };
   await assert.rejects(
-    (await transactionalService(submittedTransaction)).removeItem(31n, 91n, 7n),
+    transactionalService(submittedTransaction).removeItem(31n, 91n, 7n),
     ConflictException,
   );
   assert.equal(itemLookupCalled, false);
@@ -616,9 +602,7 @@ test("submit requires an owned non-empty draft and transitions it to submitted",
     },
   };
 
-  const result = await (
-    await transactionalService(transaction)
-  ).submit(31n, 7n);
+  const result = await transactionalService(transaction).submit(31n, 7n);
 
   assert.deepEqual(lockedProductIds, [12n, 18n]);
   assert.deepEqual(updateArgs?.where, {
@@ -644,7 +628,7 @@ test("submit rejects empty drafts and drafts whose products are no longer active
     purchaseRequisitionItem: { findMany: async () => [] },
   };
   await assert.rejects(
-    (await transactionalService(emptyTransaction)).submit(31n, 7n),
+    transactionalService(emptyTransaction).submit(31n, 7n),
     BadRequestException,
   );
   assert.equal(updateCalled, false);
@@ -664,7 +648,7 @@ test("submit rejects empty drafts and drafts whose products are no longer active
     product: { findMany: async () => [{ id: 12n, isActive: false }] },
   };
   await assert.rejects(
-    (await transactionalService(inactiveProductTransaction)).submit(31n, 7n),
+    transactionalService(inactiveProductTransaction).submit(31n, 7n),
     NotFoundException,
   );
   assert.equal(updateCalled, false);
@@ -686,7 +670,7 @@ test("submit rejects requisitions that are already submitted or otherwise not dr
   };
 
   await assert.rejects(
-    (await transactionalService(transaction)).submit(31n, 7n),
+    transactionalService(transaction).submit(31n, 7n),
     ConflictException,
   );
   assert.equal(itemLookupCalled, false);
@@ -707,9 +691,7 @@ test("cancel changes an owned draft or submitted requisition to cancelled", asyn
       },
     };
 
-    const result = await (
-      await transactionalService(transaction)
-    ).cancel(31n, 7n);
+    const result = await transactionalService(transaction).cancel(31n, 7n);
 
     assert.deepEqual(updateArgs?.where, {
       id: 31n,
@@ -736,7 +718,7 @@ test("cancel rejects approved, rejected, and already-cancelled requisitions", as
     };
 
     await assert.rejects(
-      (await transactionalService(transaction)).cancel(31n, 7n),
+      transactionalService(transaction).cancel(31n, 7n),
       ConflictException,
     );
     assert.equal(updateCalled, false);
@@ -757,11 +739,205 @@ test("draft operations return not found for requisitions outside the requester's
   };
 
   await assert.rejects(
-    (await transactionalService(transaction)).addItem(31n, 99n, {
+    transactionalService(transaction).addItem(31n, 99n, {
       productId: "12",
       quantity: 1,
     } as CreateRequisitionItemDto),
     NotFoundException,
   );
   assert.equal(itemCountCalled, false);
+});
+
+function requisitionDecisionHarness(options?: {
+  requisition?: { id: bigint; requesterId: bigint; status: string } | null;
+  approver?: { id: bigint; isActive: boolean } | null;
+  updateCount?: number;
+  auditError?: Error;
+}) {
+  const calls: string[] = [];
+  let updateArgs: Record<string, any> | undefined;
+  let auditArgs: Record<string, any> | undefined;
+  let finalReadArgs: Record<string, any> | undefined;
+  let transactionCommitted = false;
+
+  const transaction = {
+    $queryRaw: async (parts: TemplateStringsArray) => {
+      calls.push(`lock:${parts.join(" ").replace(/\s+/g, " ").trim()}`);
+      return [];
+    },
+    purchaseRequisition: {
+      findUnique: async () =>
+        options && Object.hasOwn(options, "requisition")
+          ? options.requisition
+          : { id: 31n, requesterId: 7n, status: "submitted" },
+      updateMany: async (args: Record<string, any>) => {
+        calls.push("update");
+        updateArgs = args;
+        return { count: options?.updateCount ?? 1 };
+      },
+    },
+    user: {
+      findUnique: async () =>
+        options && Object.hasOwn(options, "approver")
+          ? options.approver
+          : { id: 50n, isActive: true },
+    },
+    auditLog: {
+      create: async (args: Record<string, any>) => {
+        calls.push("audit");
+        auditArgs = args;
+        if (options?.auditError) throw options.auditError;
+        return { id: 1n };
+      },
+    },
+  };
+
+  const service = new RequisitionsService(
+    prismaStub({
+      $transaction: async (callback: (tx: typeof transaction) => unknown) => {
+        const result = await callback(transaction);
+        transactionCommitted = true;
+        return result;
+      },
+      purchaseRequisition: {
+        findFirst: async (args: Record<string, any>) => {
+          calls.push("post-commit-read");
+          assert.equal(transactionCommitted, true);
+          finalReadArgs = args;
+          return {
+            id: 31n,
+            requesterId: 7n,
+            status: updateArgs?.data?.status ?? "submitted",
+            items: [],
+          };
+        },
+      },
+    }),
+  );
+
+  return {
+    service,
+    calls,
+    get updateArgs() {
+      return updateArgs;
+    },
+    get auditArgs() {
+      return auditArgs;
+    },
+    get finalReadArgs() {
+      return finalReadArgs;
+    },
+    get transactionCommitted() {
+      return transactionCommitted;
+    },
+  };
+}
+
+test("approve locks a submitted requisition, checks the active approver, and audits atomically", async () => {
+  const harness = requisitionDecisionHarness();
+
+  const approved = await harness.service.approve(31n, 50n);
+
+  assert.deepEqual(harness.updateArgs?.where, {
+    id: 31n,
+    status: "submitted",
+  });
+  assert.deepEqual(harness.updateArgs?.data, { status: "approved" });
+  assert.deepEqual(harness.auditArgs?.data, {
+    actorId: 50n,
+    action: "purchase_requisition.approved",
+    entityType: "purchase_requisition",
+    entityId: "31",
+    oldValues: { status: "submitted" },
+    newValues: { status: "approved" },
+    metadata: { requesterId: "7" },
+  });
+  assert.ok(harness.calls[0]?.startsWith("lock:"));
+  assert.deepEqual(harness.calls.slice(-3), [
+    "update",
+    "audit",
+    "post-commit-read",
+  ]);
+  assert.equal(harness.transactionCommitted, true);
+  assert.deepEqual(harness.finalReadArgs?.where, { id: 31n });
+  assert.equal((approved as { status: string }).status, "approved");
+});
+
+test("reject locks a submitted requisition and records the authenticated rejecting actor", async () => {
+  const harness = requisitionDecisionHarness();
+
+  const rejected = await harness.service.reject(31n, 50n);
+
+  assert.deepEqual(harness.updateArgs?.data, { status: "rejected" });
+  assert.equal(harness.auditArgs?.data.action, "purchase_requisition.rejected");
+  assert.deepEqual(harness.auditArgs?.data.newValues, { status: "rejected" });
+  assert.equal((rejected as { status: string }).status, "rejected");
+});
+
+test("requisition decisions reject missing, inactive, and self-approving actors", async () => {
+  const missingRequisition = requisitionDecisionHarness({ requisition: null });
+  await assert.rejects(
+    missingRequisition.service.approve(31n, 50n),
+    NotFoundException,
+  );
+  assert.equal(missingRequisition.updateArgs, undefined);
+
+  const inactiveApprover = requisitionDecisionHarness({
+    approver: { id: 50n, isActive: false },
+  });
+  await assert.rejects(
+    inactiveApprover.service.reject(31n, 50n),
+    NotFoundException,
+  );
+  assert.equal(inactiveApprover.updateArgs, undefined);
+
+  for (const decision of ["approve", "reject"] as const) {
+    const selfDecision = requisitionDecisionHarness({
+      requisition: { id: 31n, requesterId: 50n, status: "submitted" },
+    });
+    await assert.rejects(
+      selfDecision.service[decision](31n, 50n),
+      ForbiddenException,
+    );
+    assert.equal(selfDecision.updateArgs, undefined);
+    assert.equal(selfDecision.auditArgs, undefined);
+  }
+});
+
+test("only submitted requisitions can be approved or rejected", async () => {
+  for (const status of ["draft", "approved", "rejected", "cancelled"]) {
+    for (const decision of ["approve", "reject"] as const) {
+      const harness = requisitionDecisionHarness({
+        requisition: { id: 31n, requesterId: 7n, status },
+      });
+      await assert.rejects(
+        harness.service[decision](31n, 50n),
+        ConflictException,
+      );
+      assert.equal(harness.updateArgs, undefined);
+      assert.equal(harness.auditArgs, undefined);
+    }
+  }
+});
+
+test("a stale conditional requisition decision fails without an audit event", async () => {
+  const harness = requisitionDecisionHarness({ updateCount: 0 });
+
+  await assert.rejects(harness.service.approve(31n, 50n), ConflictException);
+  assert.equal(harness.auditArgs, undefined);
+  assert.equal(harness.transactionCommitted, false);
+});
+
+test("an audit failure aborts the requisition decision transaction", async () => {
+  const harness = requisitionDecisionHarness({
+    auditError: new Error("audit storage unavailable"),
+  });
+
+  await assert.rejects(
+    harness.service.approve(31n, 50n),
+    /audit storage unavailable/,
+  );
+  assert.equal(harness.updateArgs?.data.status, "approved");
+  assert.equal(harness.transactionCommitted, false);
+  assert.equal(harness.finalReadArgs, undefined);
 });

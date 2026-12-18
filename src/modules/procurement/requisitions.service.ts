@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -232,6 +233,80 @@ export class RequisitionsService {
     });
   }
 
+  /** Approves a submitted requisition and appends an audit event atomically. */
+  async approve(requisitionId: bigint, approverId: bigint) {
+    return this.decide(requisitionId, approverId, "approved");
+  }
+
+  /** Rejects a submitted requisition and appends an audit event atomically. */
+  async reject(requisitionId: bigint, approverId: bigint) {
+    return this.decide(requisitionId, approverId, "rejected");
+  }
+
+  /**
+   * Serializes approval decisions on the requisition row. The status update
+   * and audit record commit together; the full response is loaded after commit
+   * to avoid relation loading on the interactive transaction connection.
+   */
+  private async decide(
+    requisitionId: bigint,
+    approverId: bigint,
+    decision: "approved" | "rejected",
+  ) {
+    this.validatePositiveBigInt(requisitionId, "Requisition ID");
+    this.validatePositiveBigInt(approverId, "Approver ID");
+
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`
+        SELECT id
+        FROM purchase_requisitions
+        WHERE id = ${requisitionId}
+        FOR UPDATE
+      `;
+
+      const requisition = await transaction.purchaseRequisition.findUnique({
+        where: { id: requisitionId },
+        select: { id: true, requesterId: true, status: true },
+      });
+      if (!requisition) {
+        throw new NotFoundException("Purchase requisition not found");
+      }
+
+      assertAllowedRequisitionStatusTransition(requisition.status, decision);
+      await this.assertActiveApprover(transaction, approverId);
+
+      if (requisition.requesterId === approverId) {
+        throw new ForbiddenException(
+          "A requester cannot approve or reject their own requisition",
+        );
+      }
+
+      const update = await transaction.purchaseRequisition.updateMany({
+        where: { id: requisitionId, status: requisition.status },
+        data: { status: decision },
+      });
+      if (update.count !== 1) {
+        throw new ConflictException(
+          "The requisition changed while the decision was being processed",
+        );
+      }
+
+      await transaction.auditLog.create({
+        data: {
+          actorId: approverId,
+          action: `purchase_requisition.${decision}`,
+          entityType: "purchase_requisition",
+          entityId: requisitionId.toString(),
+          oldValues: { status: requisition.status },
+          newValues: { status: decision },
+          metadata: { requesterId: requisition.requesterId.toString() },
+        },
+      });
+    });
+
+    return this.findOne(requisitionId);
+  }
+
   /**
    * The requester may cancel a draft or a submitted requisition. Approved,
    * rejected, and already-cancelled requisitions are no longer cancellable.
@@ -292,6 +367,19 @@ export class RequisitionsService {
     }
 
     return requisition;
+  }
+
+  private async assertActiveApprover(
+    transaction: RequisitionTransaction,
+    approverId: bigint,
+  ): Promise<void> {
+    const approver = await transaction.user.findUnique({
+      where: { id: approverId },
+      select: { id: true, isActive: true },
+    });
+    if (!approver || !approver.isActive) {
+      throw new NotFoundException("Active approver not found");
+    }
   }
 
   private async lockAndVerifyActiveRequester(

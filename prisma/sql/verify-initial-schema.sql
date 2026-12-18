@@ -310,6 +310,7 @@ BEGIN
     'requisitions.read.own',
     'requisitions.read.all',
     'requisitions.submit',
+    'requisitions.approve',
     'purchase_orders.read',
     'purchase_orders.manage',
     'purchase_orders.approve',
@@ -327,8 +328,8 @@ BEGIN
   JOIN roles AS r ON r.id = rp.role_id
   WHERE r.name IN ('admin', 'buyer', 'approver', 'warehouse');
 
-  IF role_count <> 4 OR permission_count <> 19 OR grant_count <> 37 THEN
-    RAISE EXCEPTION 'Prisma schema verification failed: seed counts are roles %, permissions %, role-permission grants %; expected 4, 19, 37',
+  IF role_count <> 4 OR permission_count <> 20 OR grant_count <> 39 THEN
+    RAISE EXCEPTION 'Prisma schema verification failed: seed counts are roles %, permissions %, role-permission grants %; expected 4, 20, 39',
       role_count, permission_count, grant_count;
   END IF;
 END $$;
@@ -346,7 +347,7 @@ SELECT 'PASS' AS verification_status,
           'users.manage', 'roles.manage', 'suppliers.read', 'suppliers.manage',
           'catalog.read', 'catalog.manage', 'requisitions.create',
           'requisitions.read.own', 'requisitions.read.all', 'requisitions.submit',
-          'purchase_orders.read', 'purchase_orders.manage', 'purchase_orders.approve',
+          'requisitions.approve', 'purchase_orders.read', 'purchase_orders.manage', 'purchase_orders.approve',
           'goods_receipts.read', 'goods_receipts.create', 'goods_receipts.post',
           'inventory.read', 'inventory.adjust', 'audit.read'
         )) AS baseline_permissions,

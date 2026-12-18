@@ -166,7 +166,7 @@ async function registerAndAssignRole(
   };
 }
 
-async function createApprovedPurchaseOrder(
+async function createSubmittedRequisition(
   targetProductId: bigint,
   quantity: number,
 ): Promise<bigint> {
@@ -178,26 +178,47 @@ async function createApprovedPurchaseOrder(
   });
   const submitted = await requisitions.submit(draft.id, buyer.id);
   assert.equal(submitted.status, "submitted");
+  return draft.id;
+}
 
-  // The current application has no requisition-approval service/controller.
-  // This direct update is an explicit fixture for an approval made by the
-  // upstream requisition-review process. The PostgreSQL transition trigger
-  // still validates submitted -> approved. Purchase-order approval below is
-  // exercised through its real authenticated HTTP endpoint.
-  const approvalFixture = await prisma.purchaseRequisition.updateMany({
-    where: { id: draft.id, requesterId: buyer.id, status: "submitted" },
-    data: { status: "approved" },
+async function createApprovedPurchaseOrder(
+  targetProductId: bigint,
+  quantity: number,
+): Promise<bigint> {
+  const requisitionId = await createSubmittedRequisition(
+    targetProductId,
+    quantity,
+  );
+  const approvedRequisition = expectStatus(
+    await api(
+      "POST",
+      `/purchase-requisitions/${requisitionId.toString()}/approve`,
+      {
+        token: approver.accessToken,
+      },
+    ),
+    200,
+  );
+  assert.equal(approvedRequisition.status, "approved");
+
+  const requisitionAudit = await prisma.auditLog.findFirst({
+    where: {
+      action: "purchase_requisition.approved",
+      entityType: "purchase_requisition",
+      entityId: requisitionId.toString(),
+    },
   });
-  assert.equal(approvalFixture.count, 1);
-  const approvedRequisition = await prisma.purchaseRequisition.findUnique({
-    where: { id: draft.id },
+  assert.equal(requisitionAudit?.actorId, approver.id);
+  assert.deepEqual(requisitionAudit?.oldValues, { status: "submitted" });
+  assert.deepEqual(requisitionAudit?.newValues, { status: "approved" });
+  assert.deepEqual(requisitionAudit?.metadata, {
+    requesterId: buyer.id.toString(),
   });
-  assert.equal(approvedRequisition?.status, "approved");
 
   const createdOrder = expectStatus(
     await api(
       "POST",
-      `/purchase-requisitions/${draft.id.toString()}/purchase-orders`,
+      `/purchase-requisitions/${requisitionId.toString()}/purchase-orders`,
       {
         token: buyer.accessToken,
         body: {
@@ -440,6 +461,178 @@ test("RBAC protects supplier and catalogue endpoints while buyers can manage the
     ).status,
     403,
   );
+});
+
+test("requisition rejection is permission-protected, terminal, and audited in PostgreSQL", async () => {
+  const requisitionId = await createSubmittedRequisition(productId, 3);
+
+  assert.equal(
+    (
+      await api("POST", `/purchase-requisitions/${requisitionId}/reject`, {
+        token: buyer.accessToken,
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await api("POST", `/purchase-requisitions/${requisitionId}/reject`, {
+        token: warehouse.accessToken,
+      })
+    ).status,
+    403,
+  );
+
+  const rejected = expectStatus(
+    await api("POST", `/purchase-requisitions/${requisitionId}/reject`, {
+      token: approver.accessToken,
+    }),
+    200,
+  );
+  assert.equal(rejected.status, "rejected");
+
+  const persisted = await prisma.purchaseRequisition.findUnique({
+    where: { id: requisitionId },
+  });
+  assert.equal(persisted?.status, "rejected");
+
+  const audit = await prisma.auditLog.findFirst({
+    where: {
+      action: "purchase_requisition.rejected",
+      entityType: "purchase_requisition",
+      entityId: requisitionId.toString(),
+    },
+  });
+  assert.equal(audit?.actorId, approver.id);
+  assert.deepEqual(audit?.oldValues, { status: "submitted" });
+  assert.deepEqual(audit?.newValues, { status: "rejected" });
+  assert.deepEqual(audit?.metadata, {
+    requesterId: buyer.id.toString(),
+  });
+
+  const purchaseOrderAttempt = await api(
+    "POST",
+    `/purchase-requisitions/${requisitionId}/purchase-orders`,
+    {
+      token: buyer.accessToken,
+      body: {
+        supplierId: supplierId.toString(),
+        items: [{ productId: productId.toString(), quantity: 3 }],
+      },
+    },
+  );
+  assert.equal(purchaseOrderAttempt.status, 400);
+});
+
+test("PostgreSQL rolls back a requisition decision when its audit insert fails", async () => {
+  const requisitionId = await createSubmittedRequisition(productId, 2);
+  let functionCreated = false;
+  let triggerCreated = false;
+
+  // Remove artifacts left by an interrupted earlier run before recreating the
+  // deliberate failure trigger. Cleanup below removes them after this test.
+  await prisma.$executeRawUnsafe(
+    "DROP TRIGGER IF EXISTS integration_test_fail_requisition_approval_audit ON public.audit_logs",
+  );
+  await prisma.$executeRawUnsafe(
+    "DROP FUNCTION IF EXISTS public.integration_test_fail_requisition_approval_audit()",
+  );
+
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION public.integration_test_fail_requisition_approval_audit()
+      RETURNS trigger
+      LANGUAGE plpgsql
+      AS $integration_test$
+      BEGIN
+        IF NEW.action = 'purchase_requisition.approved' THEN
+          RAISE EXCEPTION 'Intentional requisition-audit integration-test failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $integration_test$
+    `);
+    functionCreated = true;
+
+    await prisma.$executeRawUnsafe(`
+      CREATE TRIGGER integration_test_fail_requisition_approval_audit
+      BEFORE INSERT ON public.audit_logs
+      FOR EACH ROW
+      EXECUTE FUNCTION public.integration_test_fail_requisition_approval_audit()
+    `);
+    triggerCreated = true;
+
+    const failedApproval = await api(
+      "POST",
+      `/purchase-requisitions/${requisitionId}/approve`,
+      { token: approver.accessToken },
+    );
+    assert.equal(
+      failedApproval.status,
+      500,
+      `Expected the audit trigger to abort the decision: ${JSON.stringify(failedApproval.body)}`,
+    );
+  } finally {
+    try {
+      if (triggerCreated) {
+        await prisma.$executeRawUnsafe(
+          "DROP TRIGGER IF EXISTS integration_test_fail_requisition_approval_audit ON public.audit_logs",
+        );
+      }
+    } finally {
+      if (functionCreated) {
+        await prisma.$executeRawUnsafe(
+          "DROP FUNCTION IF EXISTS public.integration_test_fail_requisition_approval_audit()",
+        );
+      }
+    }
+  }
+
+  const persisted = await prisma.purchaseRequisition.findUnique({
+    where: { id: requisitionId },
+  });
+  assert.equal(persisted?.status, "submitted");
+  assert.equal(
+    await prisma.auditLog.count({
+      where: {
+        action: "purchase_requisition.approved",
+        entityType: "purchase_requisition",
+        entityId: requisitionId.toString(),
+      },
+    }),
+    0,
+  );
+});
+
+test("concurrent requisition approval and rejection produce one decision and one audit event", async () => {
+  const requisitionId = await createSubmittedRequisition(productId, 2);
+
+  const [approvalResponse, rejectionResponse] = await Promise.all([
+    api("POST", `/purchase-requisitions/${requisitionId}/approve`, {
+      token: approver.accessToken,
+    }),
+    api("POST", `/purchase-requisitions/${requisitionId}/reject`, {
+      token: approver.accessToken,
+    }),
+  ]);
+  const statuses = [approvalResponse.status, rejectionResponse.status].sort();
+  assert.deepEqual(statuses, [200, 409]);
+
+  const persisted = await prisma.purchaseRequisition.findUnique({
+    where: { id: requisitionId },
+  });
+  assert.ok(["approved", "rejected"].includes(persisted?.status ?? ""));
+
+  const decisionAuditCount = await prisma.auditLog.count({
+    where: {
+      entityType: "purchase_requisition",
+      entityId: requisitionId.toString(),
+      action: {
+        in: ["purchase_requisition.approved", "purchase_requisition.rejected"],
+      },
+    },
+  });
+  assert.equal(decisionAuditCount, 1);
 });
 
 test("requisition, purchase-order approval, goods receipt, idempotency, and inventory consistency persist end to end", async () => {

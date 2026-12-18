@@ -363,7 +363,7 @@ psql -h localhost -p 5432 -U postgres -d procurement_db `
   -f .\prisma\sql\verify-initial-schema.sql
 ```
 
-The script checks the expected FK column mappings, primary/unique keys, all named CHECK constraints (and that they are validated), the partial unique index, and the canonical RBAC baseline counts (4 roles, 19 permissions, 37 role-permission grants). It creates only temporary session tables and does not alter application data or schema objects. A successful run prints a `PASS` summary; any missing or unvalidated required constraint raises an exception.
+The script checks the expected FK column mappings, primary/unique keys, all named CHECK constraints (and that they are validated), the partial unique index, and the canonical RBAC baseline counts (4 roles, 20 permissions, 39 role-permission grants). It creates only temporary session tables and does not alter application data or schema objects. A successful run prints a `PASS` summary; any missing or unvalidated required constraint raises an exception.
 
 ## Transaction invariants not fully enforced by declarative DDL
 

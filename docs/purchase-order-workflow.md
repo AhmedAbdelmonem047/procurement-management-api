@@ -9,17 +9,18 @@ PostgreSQL; the labels below are the human-facing names.
 | ------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `ADMIN` (`admin`)         | Full system administration.                                                | Create, submit, approve, reject, cancel, and read. Self-approval is still prohibited.                                          |
 | `BUYER` (`buyer`)         | Maintains procurement supplier/catalogue data and manages purchase orders. | Create, submit, cancel, and read. Cannot approve or reject.                                                                    |
-| `APPROVER` (`approver`)   | Independently reviews purchase orders.                                     | Read, approve, and reject. Cannot create, submit, or cancel.                                                                   |
+| `APPROVER` (`approver`)   | Independently reviews requisitions and purchase orders.                    | Read and decide requisitions and purchase orders. Cannot create, submit, or cancel purchase orders.                            |
 | `WAREHOUSE` (`warehouse`) | Handles receiving and stock visibility.                                    | Read purchase orders. Goods receipt and inventory permissions are separate. Cannot create, manage, or approve purchase orders. |
 
 Permission grants are defined once in
 `src/common/authorization/authorization.constants.ts` and consumed by the
 Prisma seed. `admin` receives every permission. `buyer` receives supplier and
 catalogue management, requisition create/read/submit, and purchase-order
-read/manage grants, but not `purchase_orders.approve`. `approver` receives
-requisition-read-all, purchase-order-read, and purchase-order-approve only.
-`warehouse` receives purchase-order-read, goods-receipt read/create/post, and
-inventory-read permissions.
+read/manage grants, but not either approval permission. `approver` receives
+`requisitions.read.all`, `requisitions.approve`, purchase-order-read, and
+`purchase_orders.approve`; it cannot manage supplier/catalogue data or the
+purchase-order lifecycle. `warehouse` receives purchase-order-read,
+goods-receipt read/create/post, and inventory-read permissions.
 
 Apply the new creator-column migration to an existing local database with
 `npm run db:deploy`, then run `npm run db:seed` to apply the role matrix. The

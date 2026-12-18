@@ -33,6 +33,7 @@ export const ResourcePermissions = {
     readOwn: "requisitions.read.own",
     readAll: "requisitions.read.all",
     submit: "requisitions.submit",
+    approve: "requisitions.approve",
   },
   purchaseOrders: {
     read: "purchase_orders.read",
@@ -69,6 +70,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     "requisitions.read.own",
     "requisitions.read.all",
     "requisitions.submit",
+    "requisitions.approve",
     "purchase_orders.read",
     "purchase_orders.manage",
     "purchase_orders.approve",
@@ -93,6 +95,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
   ],
   [SystemRoles.APPROVER]: [
     "requisitions.read.all",
+    "requisitions.approve",
     "purchase_orders.read",
     "purchase_orders.approve",
   ],

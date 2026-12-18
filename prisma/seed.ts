@@ -30,7 +30,7 @@ const roles = [
   {
     name: SystemRoles.APPROVER,
     description:
-      "Reviews purchase orders and records approval or rejection decisions.",
+      "Reviews requisitions and purchase orders and records approval or rejection decisions.",
   },
   {
     name: SystemRoles.WAREHOUSE,
@@ -53,6 +53,10 @@ const permissions = [
   ["requisitions.read.own", "View requisitions created by the current user."],
   ["requisitions.read.all", "View all purchase requisitions."],
   ["requisitions.submit", "Submit a purchase requisition for review."],
+  [
+    "requisitions.approve",
+    "Approve or reject submitted purchase requisitions.",
+  ],
   ["purchase_orders.read", "View purchase orders and their line items."],
   ["purchase_orders.manage", "Create and manage purchase orders."],
   ["purchase_orders.approve", "Approve or reject purchase orders."],

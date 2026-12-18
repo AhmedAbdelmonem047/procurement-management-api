@@ -43,12 +43,12 @@ The baseline role matrix is defined in
 `prisma/seed.ts`. Permissions are the primary policy mechanism; roles inherit
 them through `role_permissions`.
 
-| Role        | Intended responsibility                                                                                    | Key permissions                                                                                                                                        |
-| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `admin`     | Full administrative access across the application.                                                         | Every defined permission, including user/role management and audit reads.                                                                              |
-| `buyer`     | Creates requisitions; maintains supplier/catalogue records; creates, submits, and cancels purchase orders. | Supplier/catalogue read and manage, requisition create/read/submit, and purchase-order read/manage. It does **not** receive `purchase_orders.approve`. |
-| `approver`  | Independently reviews purchase orders and records decisions.                                               | Read all requisitions, read purchase orders, and `purchase_orders.approve`. It does **not** receive `purchase_orders.manage`.                          |
-| `warehouse` | Handles goods receiving and views stock.                                                                   | Purchase-order read, goods-receipt read/create/post, and inventory read. It cannot manage or approve purchase orders.                                  |
+| Role        | Intended responsibility                                                                                                | Key permissions                                                                                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin`     | Full administrative access across the application.                                                                     | Every defined permission, including user/role management and audit reads.                                                                                                                 |
+| `buyer`     | Creates and submits requisitions; maintains supplier/catalogue records; creates, submits, and cancels purchase orders. | Supplier/catalogue read and manage, requisition create/read/submit, and purchase-order read/manage. It does **not** receive `requisitions.approve` or `purchase_orders.approve`.          |
+| `approver`  | Independently reviews requisitions and purchase orders and records decisions.                                          | `requisitions.read.all`, `requisitions.approve`, purchase-order read, and `purchase_orders.approve`. It does **not** receive supplier/catalogue or purchase-order management permissions. |
+| `warehouse` | Handles goods receiving and views stock.                                                                               | Purchase-order read, goods-receipt read/create/post, and inventory read. It cannot manage or approve purchase orders.                                                                     |
 
 The permission-to-role grants are exact and least-privilege for the three
 operational roles. A user with multiple roles receives the union of their
@@ -78,8 +78,9 @@ The supplier and catalogue modules enforce the resource policies above:
 - `suppliers.manage` protects supplier create/update/deactivate and contact management.
 - `catalog.read` protects category, product, and supplier-offer reads.
 - `catalog.manage` protects category/product create/update/archive and supplier-offer management.
+- `requisitions.approve` protects `POST /purchase-requisitions/:requisitionId/approve` and `/reject`.
 - `purchase_orders.manage` protects purchase-order creation, submission, and cancellation.
-- `purchase_orders.approve` protects approval and rejection.
+- `purchase_orders.approve` protects purchase-order approval and rejection.
 
 The supplier, category, product, and supplier-offer endpoints are described in
 [the supplier and catalogue API guide](catalog-api.md). `GET /users/me` remains
@@ -88,6 +89,17 @@ the protected endpoint for verifying the current user's effective grants.
 ## Supplier and catalogue authorization verification
 
 Run `npm run test:supplier-catalog` to execute the supplier and catalogue unit and HTTP suites. The HTTP suite instantiates the real supplier, contact, category, product, and supplier-offer controllers with the production JWT/role/permission guards. It checks unauthenticated access, the separation between read and manage grants, and that permissions from inactive roles are ignored. The service suite separately tests the business invariants behind those routes.
+
+## Requisition approval and rejection
+
+`requisitions.approve` is a separate permission from
+`purchase_orders.approve`. The baseline `approver` and `admin` roles receive
+it; `buyer` and `warehouse` do not. It protects
+`POST /purchase-requisitions/:requisitionId/approve` and
+`POST /purchase-requisitions/:requisitionId/reject`. Only submitted
+requisitions can be decided, and the requester cannot decide their own
+requisition. Each successful decision changes the status and appends the
+corresponding `AuditLog` event in one transaction.
 
 ## Purchase-order operations
 

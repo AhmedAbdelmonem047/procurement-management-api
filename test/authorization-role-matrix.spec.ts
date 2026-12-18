@@ -42,15 +42,17 @@ test("buyers manage procurement but do not receive approval permission", () => {
   assert.ok(buyer.has("suppliers.manage"));
   assert.ok(buyer.has("catalog.manage"));
   assert.equal(buyer.has("purchase_orders.approve"), false);
+  assert.equal(buyer.has("requisitions.approve"), false);
   assert.equal(buyer.has("audit.read"), false);
 });
 
-test("approvers decide purchase orders but cannot manage their lifecycle", () => {
+test("approvers decide requisitions and purchase orders but cannot manage their lifecycles", () => {
   const approver = permissionSet(SystemRoles.APPROVER);
 
   assert.ok(approver.has("purchase_orders.read"));
   assert.ok(approver.has("purchase_orders.approve"));
   assert.ok(approver.has("requisitions.read.all"));
+  assert.ok(approver.has("requisitions.approve"));
   assert.equal(approver.has("purchase_orders.manage"), false);
   assert.equal(approver.has("suppliers.manage"), false);
   assert.equal(approver.has("catalog.manage"), false);
@@ -66,6 +68,7 @@ test("warehouse users receive receiving and inventory-read capabilities only", (
   assert.ok(warehouse.has("inventory.read"));
   assert.equal(warehouse.has("purchase_orders.manage"), false);
   assert.equal(warehouse.has("purchase_orders.approve"), false);
+  assert.equal(warehouse.has("requisitions.approve"), false);
   assert.equal(warehouse.has("inventory.adjust"), false);
 });
 
@@ -82,4 +85,5 @@ test("the seed migrates legacy user assignments to buyer or warehouse", async ()
   assert.match(seed, /prisma\.\$transaction\(/);
   assert.match(seed, /userRole\.createMany\([\s\S]*skipDuplicates:\s*true/);
   assert.match(seed, /rolePermission\.deleteMany/);
+  assert.match(seed, /\[\s*"requisitions\.approve"\s*,/);
 });

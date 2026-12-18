@@ -216,8 +216,14 @@ async function clearApplicationData(client) {
     .join(", ");
   await client.query("BEGIN");
   try {
-    // Remove only the named trigger/function owned by the rollback test, so a
-    // forcibly interrupted previous run cannot poison the next run.
+    // Remove only the exact temporary trigger/functions owned by integration
+    // rollback tests, so an interrupted run cannot poison the next run.
+    await client.query(
+      "DROP TRIGGER IF EXISTS integration_test_fail_requisition_approval_audit ON public.audit_logs",
+    );
+    await client.query(
+      "DROP FUNCTION IF EXISTS public.integration_test_fail_requisition_approval_audit()",
+    );
     await client.query(
       "DROP TRIGGER IF EXISTS integration_test_fail_inventory_movement ON public.inventory_movements",
     );
