@@ -1,0 +1,130 @@
+# PostgreSQL Integration Testing
+
+## Scope
+
+The integration suite uses a real local PostgreSQL database, the real Prisma
+migrations, the real NestJS application module, HTTP requests, and the actual
+services. It is separate from the fast mocked unit tests.
+
+The runner covers:
+
+- Registration, login, password persistence, and duplicate-account rejection.
+- Database-backed RBAC for buyer, approver, and warehouse users.
+- Supplier, category, product, and supplier-offer HTTP endpoints.
+- Requisition creation and submission, purchase-order creation and approval,
+  and goods receipt posting.
+- Inventory movement/balance consistency and idempotent receipt replay.
+- A PostgreSQL-triggered failure proving that receipt, movement, balance,
+  audit, purchase-order state, and idempotency writes roll back together.
+
+## Create the dedicated database
+
+Create a separate, empty local database named exactly `procurement_db_test`.
+Do not point it at the development database. You can create it in pgAdmin or,
+from PowerShell with PostgreSQL command-line tools installed, run:
+
+```powershell
+createdb -h localhost -p 5432 -U postgres procurement_db_test
+```
+
+Or execute this statement in pgAdmin's Query Tool while connected to a
+maintenance database (not inside an explicit transaction):
+
+```sql
+CREATE DATABASE procurement_db_test OWNER postgres;
+```
+
+The database owner should be the user in `DATABASE_URL_TEST`. The rollback test
+creates and removes a temporary trigger/function in the test database, so that
+user must own the migrated tables and be allowed to create objects in `public`.
+**Every integration run truncates all application rows in this dedicated
+database. Never put personal or development data in it.**
+
+Add this variable to your uncommitted `.env` file, using the credentials for
+the test database:
+
+```dotenv
+DATABASE_URL_TEST="postgresql://postgres:YOUR_PASSWORD@localhost:5432/procurement_db_test?schema=public"
+```
+
+Keep the ordinary `DATABASE_URL` pointing at your development database. Never
+commit `.env` or real database credentials.
+
+## Safety guarantees
+
+Use the project's required Node.js version (22.22.3 or newer) before running
+the commands below. Before migrations, seeding, or cleanup, the runner validates
+all of the following:
+
+1. `DATABASE_URL_TEST` exists and is a PostgreSQL URL.
+2. The URL explicitly selects `?schema=public`.
+3. The host is `localhost`, `127.0.0.1`, or `::1`; remote hosts are refused.
+4. The database name is exactly `procurement_db_test`.
+5. The target is not the same database as `DATABASE_URL`. The guard is
+   deliberately conservative: it rejects a matching database name even when
+   the development URL uses another host alias, as well as matching local
+   host/port/database combinations.
+6. `NODE_ENV=production` is refused.
+7. After connecting, PostgreSQL itself must report the expected database name,
+   a loopback server address, and the requested server port.
+8. Before truncation, the `public` schema must contain exactly the expected
+   application tables plus Prisma's `_prisma_migrations` table. Unknown or
+   missing tables cause the runner to stop.
+
+The runner never drops a database, schema, or table. It removes only the
+specifically named temporary trigger/function owned by the rollback test, then
+truncates a fixed allow-list of application tables with identity restart and
+without `CASCADE`. An unknown dependent table therefore makes cleanup fail
+rather than being silently truncated. It applies the checked-in Prisma
+migrations and runs the deterministic RBAC seed. It repeats the allow-listed
+cleanup after the test process exits, including when tests fail.
+The next run also starts with cleanup, so a prior interrupted run is repeatable.
+
+The NestJS integration process runs with `NODE_ENV=test`, receives the test
+URL as `DATABASE_URL`, and ignores `.env` loading. This prevents the normal
+application URL or a developer's Redis URL from leaking into the test app.
+
+## Commands
+
+Run the guard's no-database safety tests first:
+
+```powershell
+npm run test:integration:guard
+```
+
+Run the PostgreSQL-backed suite:
+
+```powershell
+npm run test:integration
+```
+
+The integration command performs these steps automatically:
+
+1. Validate the dedicated test database URL and actual local database identity.
+2. Generate Prisma Client.
+3. Build the Nest application with the Nest/TypeScript compiler. The integration
+   spec itself runs under `tsx`, which is used only to load the test file; app
+   modules are imported from `dist/` so Nest receives the real
+   `emitDecoratorMetadata` output required for constructor dependency injection.
+4. Apply pending migrations with `prisma migrate deploy`.
+5. Clear application tables and apply the deterministic role/permission seed.
+6. Run the real HTTP and workflow integration suite against the compiled app.
+7. Clear application tables again while retaining migrations.
+
+Run the existing fast tests separately with `npm run test:unit`. The integration
+runner does not use or reset `DATABASE_URL`; only the child migration/seed/test
+processes receive the validated test URL.
+
+## Current requisition approval limitation
+
+The current application exposes requisition draft creation, item management,
+submission, cancellation, and lookup through `RequisitionsService`, but it does
+not yet provide a requisition-approval service method or HTTP endpoint. The
+integration workflow therefore creates and submits the requisition through the
+real service, then uses a clearly marked database fixture for the existing
+`submitted -> approved` state transition before testing purchase-order creation,
+purchase-order submission/approval, and goods-receipt posting through real HTTP
+endpoints. The database trigger validates that transition, but this does not
+test an actual requisition approver action. A fully user-driven
+requisition-to-receipt test requires that missing approval use case/API to be
+implemented first.

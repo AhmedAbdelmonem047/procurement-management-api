@@ -251,7 +251,22 @@ test("refresh and logout reject invalid, tampered, and access tokens", async () 
   const { service, jwt, seedSession } = createHarness();
   const refresh = seedSession();
   const access = jwt.issueAccessToken(testUser.id.toString(), testUser.email);
-  const tampered = `${refresh.token.slice(0, -1)}${refresh.token.endsWith("a") ? "b" : "a"}`;
+  const [encodedHeader, encodedPayload, encodedSignature] =
+    refresh.token.split(".");
+
+  assert.ok(encodedHeader && encodedPayload && encodedSignature);
+
+  // Mutate the first signature character, not the final Base64URL character.
+  // The final character contains unused pad bits for a 32-byte HS256
+  // signature, so changing only those bits can decode to the original bytes.
+  const tamperedSignature = `${encodedSignature[0] === "A" ? "B" : "A"}${encodedSignature.slice(1)}`;
+  const tampered = `${encodedHeader}.${encodedPayload}.${tamperedSignature}`;
+
+  assert.notDeepEqual(
+    Buffer.from(tamperedSignature, "base64url"),
+    Buffer.from(encodedSignature, "base64url"),
+    "the tampered JWT must contain different signature bytes",
+  );
 
   await assert.rejects(
     service.refresh({ refreshToken: "not-a-jwt" }, {}),

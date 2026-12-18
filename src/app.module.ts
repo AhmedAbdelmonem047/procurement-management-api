@@ -17,6 +17,10 @@ import { AuditModule } from "./modules/audit/audit.module.js";
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      // Integration tests receive an explicit, isolated environment from the
+      // guarded runner. Never load a developer's .env (including Redis or the
+      // normal DATABASE_URL) into the test application process.
+      ignoreEnvFile: process.env.NODE_ENV === "test",
       validate: validateEnvironment,
     }),
     PrismaModule,

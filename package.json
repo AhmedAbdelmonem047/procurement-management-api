@@ -45,7 +45,9 @@
     "test:unit": "node --import tsx --test \"test/*.spec.ts\"",
     "pretest:unit": "npm run prisma:generate",
     "test:coverage": "node --experimental-test-coverage --test-coverage-include=\"src/**/*.ts\" --test-coverage-exclude=\"src/generated/**\" --import tsx --test \"test/*.spec.ts\"",
-    "pretest:coverage": "npm run prisma:generate"
+    "pretest:coverage": "npm run prisma:generate",
+    "test:integration:guard": "node --test scripts/test-db-safety.spec.mjs",
+    "test:integration": "npm run test:integration:guard && node scripts/run-integration-tests.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

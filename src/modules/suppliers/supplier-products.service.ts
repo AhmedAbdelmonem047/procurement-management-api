@@ -31,16 +31,17 @@ export class SupplierProductsService {
       // is being deactivated or archived. Lock order is always supplier, then product.
       await transaction.$queryRaw`SELECT id FROM suppliers WHERE id = ${supplierId} FOR UPDATE`;
       await transaction.$queryRaw`SELECT id FROM products WHERE id = ${productId} FOR UPDATE`;
-      const [supplier, product] = await Promise.all([
-        transaction.supplier.findUnique({
-          where: { id: supplierId },
-          select: { isActive: true },
-        }),
-        transaction.product.findUnique({
-          where: { id: productId },
-          select: { isActive: true },
-        }),
-      ]);
+      // An interactive Prisma transaction uses one PostgreSQL connection.
+      // Keep these reads sequential instead of submitting concurrent queries
+      // to the same pg client.
+      const supplier = await transaction.supplier.findUnique({
+        where: { id: supplierId },
+        select: { isActive: true },
+      });
+      const product = await transaction.product.findUnique({
+        where: { id: productId },
+        select: { isActive: true },
+      });
       if (!supplier || !supplier.isActive) {
         throw new NotFoundException("Active supplier not found");
       }
@@ -141,16 +142,17 @@ export class SupplierProductsService {
     const updated = await this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT id FROM suppliers WHERE id = ${supplierId} FOR UPDATE`;
       await transaction.$queryRaw`SELECT id FROM products WHERE id = ${productId} FOR UPDATE`;
-      const [supplier, product] = await Promise.all([
-        transaction.supplier.findUnique({
-          where: { id: supplierId },
-          select: { isActive: true },
-        }),
-        transaction.product.findUnique({
-          where: { id: productId },
-          select: { isActive: true },
-        }),
-      ]);
+      // An interactive Prisma transaction uses one PostgreSQL connection.
+      // Keep these reads sequential instead of submitting concurrent queries
+      // to the same pg client.
+      const supplier = await transaction.supplier.findUnique({
+        where: { id: supplierId },
+        select: { isActive: true },
+      });
+      const product = await transaction.product.findUnique({
+        where: { id: productId },
+        select: { isActive: true },
+      });
       if (!supplier || !supplier.isActive) {
         throw new NotFoundException("Active supplier not found");
       }

@@ -34,6 +34,19 @@ const goodsReceiptInclude = {
   },
 } satisfies Prisma.GoodsReceiptInclude;
 
+// Used only while posting a receipt inside an interactive transaction. The
+// response body needs item/product details, but not the purchase-order,
+// receiver, or purchase-order-item relations. Keeping this include tree lean
+// avoids Prisma 7 relation-load fan-out on the transaction's pinned pg client.
+const goodsReceiptCreateInclude = {
+  items: {
+    orderBy: { id: "asc" },
+    include: {
+      product: { select: { id: true, sku: true, name: true } },
+    },
+  },
+} satisfies Prisma.GoodsReceiptInclude;
+
 type InventoryTransaction = Prisma.TransactionClient;
 type ReceiptLineInput = {
   productId: bigint;
@@ -242,7 +255,7 @@ export class GoodsReceiptsService {
             })),
           },
         },
-        include: goodsReceiptInclude,
+        include: goodsReceiptCreateInclude,
       });
 
       const movementRows = receipt.items

@@ -74,7 +74,7 @@ export class PurchaseOrdersService {
     const items = this.validateItems(dto?.items);
     const productIds = items.map((item) => item.productId);
 
-    return this.prisma.$transaction(async (transaction) => {
+    const createdId = await this.prisma.$transaction(async (transaction) => {
       await this.assertActiveActor(transaction, creatorId);
       await this.lockRequisition(transaction, purchaseRequisitionId);
       const requisition = await transaction.purchaseRequisition.findUnique({
@@ -225,7 +225,10 @@ export class PurchaseOrdersService {
             }),
           },
         },
-        include: purchaseOrderInclude,
+        // Keep the transactional write response scalar-only. Prisma 7's
+        // PostgreSQL adapter can fan out relation includes concurrently on
+        // the single connection pinned to an interactive transaction.
+        select: { id: true },
       });
 
       await transaction.auditLog.create({
@@ -243,8 +246,10 @@ export class PurchaseOrdersService {
         },
       });
 
-      return this.withCalculatedTotals(created);
+      return created.id;
     });
+
+    return this.findPurchaseOrderResponse(createdId);
   }
 
   /** Moves a draft order into the approval queue. */
@@ -252,7 +257,7 @@ export class PurchaseOrdersService {
     this.validatePositiveBigInt(purchaseOrderId, "Purchase order ID");
     this.validatePositiveBigInt(actorId, "Actor ID");
 
-    return this.prisma.$transaction(async (transaction) => {
+    await this.prisma.$transaction(async (transaction) => {
       const order = await this.lockPurchaseOrder(transaction, purchaseOrderId);
       assertAllowedPurchaseOrderStatusTransition(
         order.status,
@@ -276,13 +281,9 @@ export class PurchaseOrdersService {
           newValues: { status: "pending_approval" },
         },
       });
-
-      const updated = await transaction.purchaseOrder.findUniqueOrThrow({
-        where: { id: purchaseOrderId },
-        include: purchaseOrderInclude,
-      });
-      return this.withCalculatedTotals(updated);
     });
+
+    return this.findPurchaseOrderResponse(purchaseOrderId);
   }
 
   /** Records an approval decision and its authenticated approver atomically. */
@@ -300,7 +301,7 @@ export class PurchaseOrdersService {
     this.validatePositiveBigInt(purchaseOrderId, "Purchase order ID");
     this.validatePositiveBigInt(actorId, "Actor ID");
 
-    return this.prisma.$transaction(async (transaction) => {
+    await this.prisma.$transaction(async (transaction) => {
       const order = await this.lockPurchaseOrder(transaction, purchaseOrderId);
       assertAllowedPurchaseOrderStatusTransition(order.status, "cancelled");
       await this.assertActiveActor(transaction, actorId);
@@ -321,13 +322,9 @@ export class PurchaseOrdersService {
           newValues: { status: "cancelled" },
         },
       });
-
-      const updated = await transaction.purchaseOrder.findUniqueOrThrow({
-        where: { id: purchaseOrderId },
-        include: purchaseOrderInclude,
-      });
-      return this.withCalculatedTotals(updated);
     });
+
+    return this.findPurchaseOrderResponse(purchaseOrderId);
   }
 
   private async decide(
@@ -338,7 +335,7 @@ export class PurchaseOrdersService {
     this.validatePositiveBigInt(purchaseOrderId, "Purchase order ID");
     this.validatePositiveBigInt(approverId, "Approver ID");
 
-    return this.prisma.$transaction(async (transaction) => {
+    await this.prisma.$transaction(async (transaction) => {
       const order = await this.lockPurchaseOrder(transaction, purchaseOrderId);
       assertAllowedPurchaseOrderStatusTransition(order.status, decision);
       await this.assertActiveActor(transaction, approverId);
@@ -375,13 +372,20 @@ export class PurchaseOrdersService {
           newValues: { status: decision },
         },
       });
-
-      const updated = await transaction.purchaseOrder.findUniqueOrThrow({
-        where: { id: purchaseOrderId },
-        include: purchaseOrderInclude,
-      });
-      return this.withCalculatedTotals(updated);
     });
+
+    return this.findPurchaseOrderResponse(purchaseOrderId);
+  }
+
+  private async findPurchaseOrderResponse(purchaseOrderId: bigint) {
+    // Relation hydration deliberately happens after the interactive
+    // transaction has committed, using a pooled connection rather than the
+    // transaction's single pinned PostgreSQL client.
+    const order = await this.prisma.purchaseOrder.findUniqueOrThrow({
+      where: { id: purchaseOrderId },
+      include: purchaseOrderInclude,
+    });
+    return this.withCalculatedTotals(order);
   }
 
   private async lockRequisition(

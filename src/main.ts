@@ -1,10 +1,10 @@
-import { ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module.js";
 import { ApiExceptionFilter } from "./common/filters/api-exception.filter.js";
 import { BigIntSerializerInterceptor } from "./common/interceptors/bigint-serializer.interceptor.js";
+import { createAppValidationPipe } from "./common/pipes/app-validation.pipe.js";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
@@ -12,17 +12,7 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new ApiExceptionFilter());
   app.useGlobalInterceptors(new BigIntSerializerInterceptor());
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      transform: true,
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      forbidUnknownValues: true,
-      transformOptions: {
-        enableImplicitConversion: false,
-      },
-    }),
-  );
+  app.useGlobalPipes(createAppValidationPipe());
 
   const configService = app.get(ConfigService);
 
