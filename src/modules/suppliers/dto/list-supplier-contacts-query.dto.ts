@@ -4,7 +4,10 @@ import { ApiPropertyOptional } from "@nestjs/swagger";
 import { PaginationQueryDto } from "../../../common/dto/pagination-query.dto.js";
 
 export class ListSupplierContactsQueryDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ type: String, description: "Search contact name, email, or phone." })
+  @ApiPropertyOptional({
+    type: String,
+    description: "Search contact name, email, or phone.",
+  })
   @IsOptional()
   @IsString()
   @MaxLength(254)

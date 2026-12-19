@@ -53,6 +53,7 @@ const permissions = [
   ["requisitions.read.own", "View requisitions created by the current user."],
   ["requisitions.read.all", "View all purchase requisitions."],
   ["requisitions.submit", "Submit a purchase requisition for review."],
+  ["requisitions.cancel", "Cancel an owned draft or submitted requisition."],
   [
     "requisitions.approve",
     "Approve or reject submitted purchase requisitions.",

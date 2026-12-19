@@ -100,7 +100,7 @@ npm run db:deploy
 npm run db:seed
 ```
 
-Run `npm run db:seed` again after changes to the baseline permission codes or role grants. The requisition-decision feature adds `requisitions.approve` to the `approver` and `admin` roles. The seed updates the canonical role-permission grants but does not create users or assign roles to newly registered accounts. The guarded integration runner applies migrations and the seed automatically to `procurement_db_test`.
+Run `npm run db:seed` again after changes to the baseline permission codes or role grants. Requisition permissions separate creation, own-record reads, all-record reads, submission, cancellation, and approval. Buyers can manage only their own requisitions; approvers can inspect all requisitions and decide submitted records; admins receive every permission. The seed updates the canonical role-permission grants but does not create users or assign roles to newly registered accounts. The guarded integration runner applies migrations and the seed automatically to `procurement_db_test`.
 
 ### 5. Start the development server
 
@@ -118,20 +118,29 @@ npm run build
 npm run test:auth
 npm run test:supplier-catalog
 npm run test:procurement
+npm run test:requisitions
 npm run test:requisition-approval
 npm run test:purchase-orders
 npm run test:goods-receipts
 npm run test:catalog-cache
 npm run test:inventory
+npm run test:http
 npm run test:unit
 npm run test:coverage
+npm run test:e2e
+npm run test:all
+npm run format
+npm run format:check
+npm run check
 ```
 
-The build and test scripts generate Prisma Client before running. `test:auth` covers authentication and authorization; `test:supplier-catalog` covers supplier and catalogue services, HTTP authorization, and Swagger examples; `test:procurement` runs requisition approval, purchase-order, and status-transition regression suites; `test:requisition-approval` runs focused service and HTTP authorization tests for requisition decisions; `test:purchase-orders` runs focused purchase-order creation, authorization, and lifecycle-transition suites; `test:goods-receipts` covers receipt DTOs, service behavior, and HTTP authorization; `test:catalog-cache` covers Redis catalogue cache-aside behavior; and `test:inventory` runs the goods-receipt and catalogue-cache suites. `test:unit` runs the complete fast Node.js test suite under `test/*.spec.ts`. `test:coverage` runs that suite with Node's built-in coverage reporting for `src/**/*.ts`, excluding generated Prisma Client files.
+The build and test scripts generate Prisma Client before running. `test:auth` covers authentication and authorization; `test:supplier-catalog` covers supplier and catalogue services, HTTP authorization, and Swagger examples; `test:procurement` runs requisition service/requester HTTP/approval HTTP, purchase-order, and status-transition regression suites; `test:requisitions` runs focused service and requester/approval HTTP tests for the requisition lifecycle; `test:requisition-approval` runs focused service and HTTP authorization tests for requisition decisions; `test:purchase-orders` runs focused purchase-order creation, authorization, and lifecycle-transition suites; `test:goods-receipts` covers receipt DTOs, service behavior, and HTTP authorization; `test:catalog-cache` covers Redis catalogue cache-aside behavior; and `test:inventory` runs the goods-receipt and catalogue-cache suites. `test:http` runs every focused HTTP controller/authorization spec; `test:unit` runs the complete fast Node.js test suite under `test/*.spec.ts`; `test:coverage` runs that suite with Node's built-in coverage reporting for `src/**/*.ts`, excluding generated Prisma Client files. `test:e2e` is the documented alias for the guarded PostgreSQL integration workflow, while `test:all` runs `check` (Prisma validation, TypeScript checking, and all fast unit tests) followed by that database-backed suite. `format` applies Prettier to TypeScript files and the Prisma CLI formatter to `schema.prisma`; `format:check` checks both without modifying files. The Prisma schema is intentionally handled by `prisma format`, not by Prettier’s built-in parsers.
 
 ## PostgreSQL integration testing
 
 The fast unit tests use service-boundary mocks. The integration suite is separate: it builds the NestJS application with the TypeScript/Nest compiler, starts the compiled application, sends real HTTP requests, and uses a real local PostgreSQL database through Prisma 7 and `@prisma/adapter-pg`.
+
+Use `npm run test:e2e` as the public alias for `npm run test:integration`; use `npm run test:all` to run fast unit tests and then the PostgreSQL-backed suite.
 
 ### Create the dedicated test database
 
@@ -175,7 +184,7 @@ The guard tests the runner's refusal rules without connecting to or modifying a 
 
 **Every integration run clears application data in `procurement_db_test`. Never store development, personal, or otherwise valuable data in this database.** The runner does not drop the database, schema, or tables. It truncates only a fixed allow-list of application tables with identity restart and without `CASCADE`; unexpected dependent tables cause cleanup to fail rather than being silently removed. It also removes only the specifically named temporary trigger/function pairs used by the requisition-audit and inventory-movement rollback tests. Cleanup runs before fixtures are seeded and again after the integration process exits, including when tests fail. Migration history is retained.
 
-The runner applies checked-in Prisma migrations with `prisma migrate deploy`, runs the deterministic RBAC seed, and then executes the integration suite. The seed creates the baseline roles and permissions (currently 4 roles, 20 permissions, and 39 role-permission grants); it does not create default users, passwords, or refresh tokens. The test application process runs with `NODE_ENV=test`, receives the validated test URL as `DATABASE_URL`, and does not inherit the development Redis URL.
+The runner applies checked-in Prisma migrations with `prisma migrate deploy`, runs the deterministic RBAC seed, and then executes the integration suite. The seed creates the baseline roles and permissions (currently 4 roles, 21 permissions, and 40 role-permission grants); it does not create default users, passwords, or refresh tokens. The test application process runs with `NODE_ENV=test`, receives the validated test URL as `DATABASE_URL`, and does not inherit the development Redis URL.
 
 ### Run the integration suite
 
@@ -193,7 +202,7 @@ The command runs the guard first and then performs these steps:
 6. Run real HTTP and database-backed integration tests.
 7. Clear application rows again, retaining the database, schema, tables, and migration history.
 
-The integration suite currently covers registration/login and duplicate-account handling; database-backed RBAC and supplier/catalogue endpoints; requisition approval/rejection through authenticated HTTP endpoints with persisted audit events and concurrent-decision protection; purchase-order creation/approval and goods receipt; inventory movement/balance consistency; idempotent receipt replay; PostgreSQL transaction rollback when either a requisition-decision audit insert or an inventory-movement insert is forced to fail. Requisition creation and submission are set up through the service because requester-facing requisition CRUD endpoints are outside the current API scope; decisions themselves are exercised through HTTP.
+The integration suite covers registration/login and duplicate-account handling; database-backed RBAC and supplier/catalogue endpoints; requester-facing requisition creation, draft item add/update/remove, owner-scoped reads, submission, cancellation, approval/rejection and audit persistence through authenticated HTTP; concurrent decision protection; purchase-order creation/approval and goods receipt; inventory movement/balance consistency; idempotent receipt replay; and PostgreSQL transaction rollback when a requisition-audit or inventory-movement insert is forced to fail. The complete requisition-to-receipt workflow now starts through the public HTTP API rather than calling the requisition service directly.
 
 ## Authentication and authorization
 
@@ -263,6 +272,7 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - [Redis catalogue cache](docs/catalog-cache.md)
 - [Database migrations and deterministic seed](docs/database-migrations.md)
 - [PostgreSQL integration testing and database safety](docs/integration-testing.md)
+- [Unit-testing strategy](docs/testing-unit-strategy.md)
 - [Query performance notes](docs/query-performance.md)
 - [SQL practice guide](database/sql-practice/README.md)
 
@@ -273,18 +283,29 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - Keep the application modular, but do not introduce microservices or infrastructure without a demonstrated requirement.
 - Add business behavior, DTOs, and tests within the relevant module as the project roadmap progresses.
 
-## Requisition approval and rejection
+## Purchase requisition API and authorization
 
-Submitted requisitions are reviewed through two authenticated endpoints:
+The requester-facing lifecycle is exposed through authenticated HTTP endpoints:
 
-| Method | URL                                             | Permission             |
-| ------ | ----------------------------------------------- | ---------------------- |
-| `POST` | `/purchase-requisitions/:requisitionId/approve` | `requisitions.approve` |
-| `POST` | `/purchase-requisitions/:requisitionId/reject`  | `requisitions.approve` |
+| Method   | URL                                                   | Permission                                         |
+| -------- | ----------------------------------------------------- | -------------------------------------------------- |
+| `GET`    | `/purchase-requisitions`                              | `requisitions.read.own` or `requisitions.read.all` |
+| `GET`    | `/purchase-requisitions/:requisitionId`               | `requisitions.read.own` or `requisitions.read.all` |
+| `POST`   | `/purchase-requisitions`                              | `requisitions.create`                              |
+| `POST`   | `/purchase-requisitions/drafts`                       | `requisitions.create`                              |
+| `POST`   | `/purchase-requisitions/:requisitionId/items`         | `requisitions.create`                              |
+| `PATCH`  | `/purchase-requisitions/:requisitionId/items/:itemId` | `requisitions.create`                              |
+| `DELETE` | `/purchase-requisitions/:requisitionId/items/:itemId` | `requisitions.create`                              |
+| `POST`   | `/purchase-requisitions/:requisitionId/submit`        | `requisitions.submit`                              |
+| `POST`   | `/purchase-requisitions/:requisitionId/cancel`        | `requisitions.cancel`                              |
+| `POST`   | `/purchase-requisitions/:requisitionId/approve`       | `requisitions.approve`                             |
+| `POST`   | `/purchase-requisitions/:requisitionId/reject`        | `requisitions.approve`                             |
 
-Only `approver` and `admin` receive `requisitions.approve` in the baseline role matrix. Buyers can create and submit requisitions but cannot decide them; warehouse users cannot decide requisitions. Only `submitted` requisitions can be approved or rejected. A requester cannot approve or reject their own requisition, even when they hold multiple roles.
+The list endpoint accepts `page`, `pageSize`, `sortBy`, `sortOrder`, and `status` query parameters. `status` supports `draft`, `submitted`, `approved`, `rejected`, and `cancelled`. Results are sorted by creation date descending by default. The controller derives the requester ID from the authenticated principal. Users with only `requisitions.read.own` see their own records; users with `requisitions.read.all` can inspect all records. A non-owned requisition is returned as `404` to avoid disclosing whether another user's record exists.
 
-Each decision locks the requisition row, validates the active approver and current state, conditionally updates the status, and appends an `AuditLog` record in the same PostgreSQL transaction. The audit event records the authenticated actor, requisition entity ID, prior status, new status, and requester ID. If the audit write fails, the status transition rolls back. A full requisition response is loaded after the transaction commits. See [the requisition workflow guide](docs/requisition-workflow.md) and [authorization policy](docs/authorization.md).
+Only `buyer` and `admin` receive the baseline create/submit/cancel grants. Buyers are restricted to their own requisitions for reads. `approver` and `admin` receive read-all and approval grants. Warehouse users cannot read or modify requisitions. The client cannot supply a requester ID, actor ID, status, price, or calculated total in a requisition payload.
+
+Successful submission, cancellation, approval, and rejection append an `AuditLog` event in the same PostgreSQL transaction as the status change. If the audit write fails, the state transition rolls back. The approval/rejection service also prevents a requester from deciding their own requisition, even if they hold multiple roles. See [the requisition workflow guide](docs/requisition-workflow.md), [copy-ready HTTP request examples](docs/api-examples/purchase-requisitions.http), and [authorization policy](docs/authorization.md).
 
 ## Purchase-order workflow
 

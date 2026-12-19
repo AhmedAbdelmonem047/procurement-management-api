@@ -1,0 +1,77 @@
+@baseUrl = http://localhost:3000
+@buyerToken = REPLACE_WITH_BUYER_ACCESS_TOKEN
+@approverToken = REPLACE_WITH_APPROVER_ACCESS_TOKEN
+@productId = 12
+@requisitionId = 41
+@itemId = 101
+
+### List the authenticated buyer's own requisitions
+GET {{baseUrl}}/purchase-requisitions?page=1&pageSize=20&sortBy=createdAt&sortOrder=desc&status=draft
+Authorization: Bearer {{buyerToken}}
+
+### Get one requisition owned by the authenticated buyer
+GET {{baseUrl}}/purchase-requisitions/{{requisitionId}}
+Authorization: Bearer {{buyerToken}}
+
+### Create a requisition with initial lines
+POST {{baseUrl}}/purchase-requisitions
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    { "productId": "{{productId}}", "quantity": 25 },
+    { "productId": "18", "quantity": 4 }
+  ]
+}
+
+### Create an empty draft for incremental editing
+POST {{baseUrl}}/purchase-requisitions/drafts
+Authorization: Bearer {{buyerToken}}
+
+### Add a product line to an owned draft
+POST {{baseUrl}}/purchase-requisitions/{{requisitionId}}/items
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "productId": "{{productId}}",
+  "quantity": 10
+}
+
+### Update the quantity of an existing line on an owned draft
+PATCH {{baseUrl}}/purchase-requisitions/{{requisitionId}}/items/{{itemId}}
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "quantity": 15
+}
+
+### Remove a line from an owned draft
+DELETE {{baseUrl}}/purchase-requisitions/{{requisitionId}}/items/{{itemId}}
+Authorization: Bearer {{buyerToken}}
+
+### Submit a non-empty draft
+POST {{baseUrl}}/purchase-requisitions/{{requisitionId}}/submit
+Authorization: Bearer {{buyerToken}}
+
+### Cancel an owned draft or submitted requisition
+POST {{baseUrl}}/purchase-requisitions/{{requisitionId}}/cancel
+Authorization: Bearer {{buyerToken}}
+
+### Approver: list all submitted requisitions
+GET {{baseUrl}}/purchase-requisitions?page=1&pageSize=20&status=submitted
+Authorization: Bearer {{approverToken}}
+
+### Approver: inspect a requisition
+GET {{baseUrl}}/purchase-requisitions/{{requisitionId}}
+Authorization: Bearer {{approverToken}}
+
+### Approver: approve a submitted requisition
+POST {{baseUrl}}/purchase-requisitions/{{requisitionId}}/approve
+Authorization: Bearer {{approverToken}}
+
+### Approver: reject a submitted requisition
+POST {{baseUrl}}/purchase-requisitions/{{requisitionId}}/reject
+Authorization: Bearer {{approverToken}}

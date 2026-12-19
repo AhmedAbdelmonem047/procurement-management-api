@@ -27,13 +27,22 @@ export class CreateProductDto {
   @MaxLength(200)
   name!: string;
 
-  @ApiProperty({ type: String, example: "12", description: "Existing active category ID." })
+  @ApiProperty({
+    type: String,
+    example: "12",
+    description: "Existing active category ID.",
+  })
   @IsString()
   @MaxLength(19)
   @Matches(/^[1-9]\d*$/)
   categoryId!: string;
 
-  @ApiProperty({ type: Number, example: 145.75, minimum: 0.01, maximum: 9999999999.99 })
+  @ApiProperty({
+    type: Number,
+    example: 145.75,
+    minimum: 0.01,
+    maximum: 9999999999.99,
+  })
   @Transform(({ value }) => (typeof value === "string" ? Number(value) : value))
   @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 })
   @Min(0.01)

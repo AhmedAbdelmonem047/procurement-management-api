@@ -43,12 +43,12 @@ The baseline role matrix is defined in
 `prisma/seed.ts`. Permissions are the primary policy mechanism; roles inherit
 them through `role_permissions`.
 
-| Role        | Intended responsibility                                                                                                | Key permissions                                                                                                                                                                           |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `admin`     | Full administrative access across the application.                                                                     | Every defined permission, including user/role management and audit reads.                                                                                                                 |
-| `buyer`     | Creates and submits requisitions; maintains supplier/catalogue records; creates, submits, and cancels purchase orders. | Supplier/catalogue read and manage, requisition create/read/submit, and purchase-order read/manage. It does **not** receive `requisitions.approve` or `purchase_orders.approve`.          |
-| `approver`  | Independently reviews requisitions and purchase orders and records decisions.                                          | `requisitions.read.all`, `requisitions.approve`, purchase-order read, and `purchase_orders.approve`. It does **not** receive supplier/catalogue or purchase-order management permissions. |
-| `warehouse` | Handles goods receiving and views stock.                                                                               | Purchase-order read, goods-receipt read/create/post, and inventory read. It cannot manage or approve purchase orders.                                                                     |
+| Role        | Intended responsibility                                                                                                | Key permissions                                                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin`     | Full administrative access across the application.                                                                     | Every defined permission, including user/role management and audit reads.                                                                                                                   |
+| `buyer`     | Creates and submits requisitions; maintains supplier/catalogue records; creates, submits, and cancels purchase orders. | Supplier/catalogue read and manage, requisition create/read-own/submit/cancel, and purchase-order read/manage. It does **not** receive `requisitions.approve` or `purchase_orders.approve`. |
+| `approver`  | Independently reviews requisitions and purchase orders and records decisions.                                          | `requisitions.read.all`, `requisitions.approve`, purchase-order read, and `purchase_orders.approve`. It does **not** receive supplier/catalogue or purchase-order management permissions.   |
+| `warehouse` | Handles goods receiving and views stock.                                                                               | Purchase-order read, goods-receipt read/create/post, and inventory read. It cannot manage or approve purchase orders.                                                                       |
 
 The permission-to-role grants are exact and least-privilege for the three
 operational roles. A user with multiple roles receives the union of their
@@ -78,6 +78,8 @@ The supplier and catalogue modules enforce the resource policies above:
 - `suppliers.manage` protects supplier create/update/deactivate and contact management.
 - `catalog.read` protects category, product, and supplier-offer reads.
 - `catalog.manage` protects category/product create/update/archive and supplier-offer management.
+- `requisitions.create` protects draft creation and item additions, quantity updates, and removals; `requisitions.submit` and `requisitions.cancel` protect the corresponding requester transitions.
+- `requisitions.read.own` or `requisitions.read.all` protects requisition list/detail routes, with row scoping applied by the controller/service.
 - `requisitions.approve` protects `POST /purchase-requisitions/:requisitionId/approve` and `/reject`.
 - `purchase_orders.manage` protects purchase-order creation, submission, and cancellation.
 - `purchase_orders.approve` protects purchase-order approval and rejection.
@@ -96,10 +98,16 @@ Run `npm run test:supplier-catalog` to execute the supplier and catalogue unit a
 `purchase_orders.approve`. The baseline `approver` and `admin` roles receive
 it; `buyer` and `warehouse` do not. It protects
 `POST /purchase-requisitions/:requisitionId/approve` and
-`POST /purchase-requisitions/:requisitionId/reject`. Only submitted
-requisitions can be decided, and the requester cannot decide their own
-requisition. Each successful decision changes the status and appends the
-corresponding `AuditLog` event in one transaction.
+`POST /purchase-requisitions/:requisitionId/reject`. The buyer receives
+`requisitions.read.own`, not `requisitions.read.all`; approvers can inspect all
+requisitions without receiving requester mutation permissions. The baseline
+buyer and admin roles receive `requisitions.create`, `requisitions.submit`,
+and `requisitions.cancel`. The controller derives the actor from the access
+JWT and passes an owner filter unless the principal has read-all permission.
+Only submitted requisitions can be decided, and the requester cannot decide
+their own requisition. Submission, cancellation, approval, and rejection each
+change the status and append the corresponding `AuditLog` event in one
+transaction.
 
 ## Purchase-order operations
 

@@ -10,7 +10,10 @@ export class CreateCategoryDto {
   @MaxLength(150)
   name!: string;
 
-  @ApiPropertyOptional({ type: String, example: "Paper, stationery, and office consumables." })
+  @ApiPropertyOptional({
+    type: String,
+    example: "Paper, stationery, and office consumables.",
+  })
   @IsOptional()
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()

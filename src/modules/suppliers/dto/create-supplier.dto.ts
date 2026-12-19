@@ -12,7 +12,11 @@ import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { CreateSupplierContactDto } from "./create-supplier-contact.dto.js";
 
 export class CreateSupplierDto {
-  @ApiProperty({ type: String, example: "Nile Office Supplies", maxLength: 150 })
+  @ApiProperty({
+    type: String,
+    example: "Nile Office Supplies",
+    maxLength: 150,
+  })
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
   @MinLength(1)

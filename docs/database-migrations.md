@@ -107,9 +107,10 @@ named `procurement_db`, and a private `.env` containing `DATABASE_URL`.
   `npm run db:deploy`.
 - Run the deterministic baseline seed with `npm run db:seed` when preparing a
   fresh development database and after changes to canonical permission codes or
-  role grants. The requisition-decision feature adds `requisitions.approve` to
-  the `approver` and `admin` grants; rerun the seed on an existing local database
-  to apply that permission change.
+  role grants. The requisition lifecycle includes `requisitions.read.own`,
+  `requisitions.read.all`, `requisitions.submit`, `requisitions.cancel`, and
+  `requisitions.approve` with least-privilege grants; rerun the seed on an
+  existing local database after canonical permission or role-grant changes.
 - Never edit an already-applied migration. Make a new migration for every
   subsequent schema change.
 - Never run the reset script against shared, staging, or production databases.
