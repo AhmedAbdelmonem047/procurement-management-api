@@ -11,7 +11,10 @@ import { ApiPropertyOptional } from "@nestjs/swagger";
 import { PaginationQueryDto } from "../../../common/dto/pagination-query.dto.js";
 
 export class ListProductsQueryDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ type: String, description: "Search product SKU or name." })
+  @ApiPropertyOptional({
+    type: String,
+    description: "Search product SKU or name.",
+  })
   @IsOptional()
   @IsString()
   @MaxLength(200)
@@ -32,7 +35,10 @@ export class ListProductsQueryDto extends PaginationQueryDto {
   @IsBoolean()
   isActive?: boolean;
 
-  @ApiPropertyOptional({ type: String, enum: ["sku", "name", "unitPrice", "createdAt", "updatedAt"] })
+  @ApiPropertyOptional({
+    type: String,
+    enum: ["sku", "name", "unitPrice", "createdAt", "updatedAt"],
+  })
   @IsOptional()
   @IsIn(["sku", "name", "unitPrice", "createdAt", "updatedAt"])
   sortBy?: "sku" | "name" | "unitPrice" | "createdAt" | "updatedAt";

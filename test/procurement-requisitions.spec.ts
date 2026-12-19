@@ -12,6 +12,8 @@ import { validate } from "class-validator";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 import { CreateRequisitionDto } from "../src/modules/procurement/dto/create-requisition.dto.js";
 import { CreateRequisitionItemDto } from "../src/modules/procurement/dto/create-requisition-item.dto.js";
+import { ListRequisitionsQueryDto } from "../src/modules/procurement/dto/list-requisitions-query.dto.js";
+import { UpdateRequisitionItemDto } from "../src/modules/procurement/dto/update-requisition-item.dto.js";
 import { RequisitionsService } from "../src/modules/procurement/requisitions.service.js";
 
 function prismaStub(value: Record<string, unknown>): PrismaService {
@@ -92,6 +94,33 @@ test("requisition-item DTO rejects invalid BIGINT IDs and non-positive/non-integ
       `Expected invalid item to fail: ${JSON.stringify(item)}`,
     );
   }
+});
+
+test("requisition-item update DTO accepts a positive whole quantity and rejects unsafe values", async () => {
+  const valid = plainToInstance(UpdateRequisitionItemDto, { quantity: "8" });
+  assert.equal(valid.quantity, 8);
+  assert.deepEqual(await validate(valid), []);
+
+  for (const quantity of [0, -1, 1.5, 2_147_483_648, "not-a-number"]) {
+    const invalid = plainToInstance(UpdateRequisitionItemDto, { quantity });
+    assert.ok(
+      (await validate(invalid)).length > 0,
+      `Expected invalid quantity to fail: ${String(quantity)}`,
+    );
+  }
+
+  const unexpectedField = plainToInstance(UpdateRequisitionItemDto, {
+    quantity: 4,
+    productId: "99",
+  });
+  assert.ok(
+    (
+      await validate(unexpectedField, {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      })
+    ).length > 0,
+  );
 });
 
 test("requisition create verifies active requester/products and writes header plus lines in one Prisma transaction", async () => {
@@ -532,6 +561,125 @@ test("removeItem deletes only a line belonging to an owned draft", async () => {
   assert.equal((result as { status: string }).status, "draft");
 });
 
+test("updateItem changes only the quantity of a line on an owned draft", async () => {
+  let updateArgs: Record<string, any> | undefined;
+  const transaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+      findUniqueOrThrow: async () => ({
+        id: 31n,
+        status: "draft",
+        items: [{ id: 91n, quantity: 8 }],
+      }),
+    },
+    purchaseRequisitionItem: {
+      findFirst: async (args: Record<string, any>) => {
+        assert.deepEqual(args.where, {
+          id: 91n,
+          purchaseRequisitionId: 31n,
+        });
+        return { id: 91n, productId: 18n };
+      },
+      update: async (args: Record<string, any>) => {
+        updateArgs = args;
+        return { id: 91n, quantity: 8 };
+      },
+    },
+    product: {
+      findMany: async () => [{ id: 18n, isActive: true }],
+    },
+  };
+
+  const result = await transactionalService(transaction).updateItem(
+    31n,
+    91n,
+    7n,
+    { quantity: 8 } as UpdateRequisitionItemDto,
+  );
+
+  assert.deepEqual(updateArgs, {
+    where: { id: 91n },
+    data: { quantity: 8 },
+  });
+  assert.equal((result as { status: string }).status, "draft");
+  assert.equal(
+    (result as { items: Array<{ quantity: number }> }).items[0]?.quantity,
+    8,
+  );
+});
+
+test("updateItem rejects missing lines, non-draft requisitions, and invalid quantities", async () => {
+  let updateCalled = false;
+  const missingLineTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+    },
+    purchaseRequisitionItem: {
+      findFirst: async () => null,
+      update: async () => {
+        updateCalled = true;
+      },
+    },
+  };
+  await assert.rejects(
+    transactionalService(missingLineTransaction).updateItem(31n, 91n, 7n, {
+      quantity: 8,
+    } as UpdateRequisitionItemDto),
+    NotFoundException,
+  );
+
+  const submittedTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "submitted" }),
+    },
+    purchaseRequisitionItem: {
+      findFirst: async () => ({ id: 91n }),
+      update: async () => {
+        updateCalled = true;
+      },
+    },
+  };
+  await assert.rejects(
+    transactionalService(submittedTransaction).updateItem(31n, 91n, 7n, {
+      quantity: 8,
+    } as UpdateRequisitionItemDto),
+    ConflictException,
+  );
+
+  await assert.rejects(
+    transactionalService(missingLineTransaction).updateItem(31n, 91n, 7n, {
+      quantity: 0,
+    } as UpdateRequisitionItemDto),
+    BadRequestException,
+  );
+
+  const inactiveProductTransaction = {
+    $queryRaw: async () => [],
+    purchaseRequisition: {
+      findFirst: async () => ({ id: 31n, status: "draft" }),
+    },
+    purchaseRequisitionItem: {
+      findFirst: async () => ({ id: 91n, productId: 18n }),
+      update: async () => {
+        updateCalled = true;
+      },
+    },
+    product: {
+      findMany: async () => [{ id: 18n, isActive: false }],
+    },
+  };
+  await assert.rejects(
+    transactionalService(inactiveProductTransaction).updateItem(31n, 91n, 7n, {
+      quantity: 8,
+    } as UpdateRequisitionItemDto),
+    NotFoundException,
+  );
+  assert.equal(updateCalled, false);
+});
+
 test("removeItem rejects missing lines and non-draft requisitions", async () => {
   const missingLineTransaction = {
     $queryRaw: async () => [],
@@ -600,6 +748,7 @@ test("submit requires an owned non-empty draft and transitions it to submitted",
         { id: 18n, isActive: true },
       ],
     },
+    auditLog: { create: async () => ({ id: 1n }) },
   };
 
   const result = await transactionalService(transaction).submit(31n, 7n);
@@ -689,6 +838,7 @@ test("cancel changes an owned draft or submitted requisition to cancelled", asyn
         },
         findUniqueOrThrow: async () => ({ id: 31n, status: "cancelled" }),
       },
+      auditLog: { create: async () => ({ id: 1n }) },
     };
 
     const result = await transactionalService(transaction).cancel(31n, 7n);
@@ -940,4 +1090,102 @@ test("an audit failure aborts the requisition decision transaction", async () =>
   assert.equal(harness.updateArgs?.data.status, "approved");
   assert.equal(harness.transactionCommitted, false);
   assert.equal(harness.finalReadArgs, undefined);
+});
+
+test("findAll applies owner/status filters, stable sorting, and pagination in one Prisma transaction", async () => {
+  let findManyArgs: Record<string, any> | undefined;
+  let countArgs: Record<string, any> | undefined;
+  let transactionCalls = 0;
+  const rows = [{ id: 31n, requesterId: 7n, status: "draft" }];
+  const service = new RequisitionsService(
+    prismaStub({
+      $transaction: async (operations: Promise<unknown>[]) => {
+        transactionCalls += 1;
+        return Promise.all(operations);
+      },
+      purchaseRequisition: {
+        findMany: async (args: Record<string, any>) => {
+          findManyArgs = args;
+          return rows;
+        },
+        count: async (args: Record<string, any>) => {
+          countArgs = args;
+          return 3;
+        },
+      },
+    }),
+  );
+
+  const result = await service.findAll(
+    {
+      page: 2,
+      pageSize: 1,
+      status: "draft",
+    } as ListRequisitionsQueryDto,
+    7n,
+  );
+
+  assert.equal(transactionCalls, 1);
+  assert.deepEqual(findManyArgs?.where, { requesterId: 7n, status: "draft" });
+  assert.deepEqual(countArgs?.where, { requesterId: 7n, status: "draft" });
+  assert.deepEqual(findManyArgs?.orderBy, [
+    { createdAt: "desc" },
+    { id: "desc" },
+  ]);
+  assert.equal(findManyArgs?.skip, 1);
+  assert.equal(findManyArgs?.take, 1);
+  assert.deepEqual(result, {
+    data: rows,
+    meta: {
+      page: 2,
+      pageSize: 1,
+      totalItems: 3,
+      totalPages: 3,
+      sortBy: "createdAt",
+      sortOrder: "desc",
+    },
+  });
+});
+
+test("findAll omits requester scoping for principals with read-all permission", async () => {
+  let where: Record<string, any> | undefined;
+  const service = new RequisitionsService(
+    prismaStub({
+      $transaction: async (operations: Promise<unknown>[]) =>
+        Promise.all(operations),
+      purchaseRequisition: {
+        findMany: async (args: Record<string, any>) => {
+          where = args.where;
+          return [];
+        },
+        count: async () => 0,
+      },
+    }),
+  );
+
+  await service.findAll({ status: "submitted" } as ListRequisitionsQueryDto);
+  assert.deepEqual(where, { status: "submitted" });
+});
+
+test("findAll avoids applying a duplicate ID order when ID is the requested sort", async () => {
+  let orderBy: unknown;
+  const service = new RequisitionsService(
+    prismaStub({
+      $transaction: async (operations: Promise<unknown>[]) =>
+        Promise.all(operations),
+      purchaseRequisition: {
+        findMany: async (args: Record<string, unknown>) => {
+          orderBy = args.orderBy;
+          return [];
+        },
+        count: async () => 0,
+      },
+    }),
+  );
+
+  await service.findAll({
+    sortBy: "id",
+    sortOrder: "asc",
+  } as ListRequisitionsQueryDto);
+  assert.deepEqual(orderBy, [{ id: "asc" }]);
 });

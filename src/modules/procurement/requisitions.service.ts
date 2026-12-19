@@ -9,7 +9,13 @@ import { PrismaService } from "../../prisma/prisma.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { CreateRequisitionDto } from "./dto/create-requisition.dto.js";
 import { CreateRequisitionItemDto } from "./dto/create-requisition-item.dto.js";
+import { UpdateRequisitionItemDto } from "./dto/update-requisition-item.dto.js";
 import { assertAllowedRequisitionStatusTransition } from "./status-transitions.js";
+import {
+  getPaginationWindow,
+  toPaginatedResult,
+} from "../../common/utils/pagination.js";
+import { ListRequisitionsQueryDto } from "./dto/list-requisitions-query.dto.js";
 
 const POSTGRES_BIGINT_MAX = 9_223_372_036_854_775_807n;
 const POSTGRES_INTEGER_MAX = 2_147_483_647;
@@ -145,6 +151,50 @@ export class RequisitionsService {
     });
   }
 
+  /** Updates the quantity of an existing line on an owned draft. */
+  async updateItem(
+    requisitionId: bigint,
+    itemId: bigint,
+    requesterId: bigint,
+    dto: UpdateRequisitionItemDto,
+  ) {
+    this.validatePositiveBigInt(requisitionId, "Requisition ID");
+    this.validatePositiveBigInt(itemId, "Requisition item ID");
+    this.validatePositiveBigInt(requesterId, "Requester ID");
+    const quantity = this.validateQuantityInput(dto?.quantity);
+
+    return this.prisma.$transaction(async (transaction) => {
+      const requisition = await this.lockOwnedRequisition(
+        transaction,
+        requisitionId,
+        requesterId,
+      );
+      this.assertDraft(requisition.status);
+
+      const item = await transaction.purchaseRequisitionItem.findFirst({
+        where: {
+          id: itemId,
+          purchaseRequisitionId: requisitionId,
+        },
+        select: { id: true, productId: true },
+      });
+      if (!item) {
+        throw new NotFoundException("Requisition item not found");
+      }
+      await this.lockAndVerifyActiveProducts(transaction, [item.productId]);
+
+      await transaction.purchaseRequisitionItem.update({
+        where: { id: itemId },
+        data: { quantity },
+      });
+
+      return transaction.purchaseRequisition.findUniqueOrThrow({
+        where: { id: requisitionId },
+        include: requisitionInclude,
+      });
+    });
+  }
+
   /** Removes one line from an owned draft. A draft may temporarily be empty. */
   async removeItem(requisitionId: bigint, itemId: bigint, requesterId: bigint) {
     this.validatePositiveBigInt(requisitionId, "Requisition ID");
@@ -225,6 +275,18 @@ export class RequisitionsService {
           "The requisition changed before it could be submitted",
         );
       }
+
+      await transaction.auditLog.create({
+        data: {
+          actorId: requesterId,
+          action: "purchase_requisition.submitted",
+          entityType: "purchase_requisition",
+          entityId: requisitionId.toString(),
+          oldValues: { status: requisition.status },
+          newValues: { status: "submitted" },
+          metadata: { itemCount: items.length },
+        },
+      });
 
       return transaction.purchaseRequisition.findUniqueOrThrow({
         where: { id: requisitionId },
@@ -337,11 +399,63 @@ export class RequisitionsService {
         );
       }
 
+      await transaction.auditLog.create({
+        data: {
+          actorId: requesterId,
+          action: "purchase_requisition.cancelled",
+          entityType: "purchase_requisition",
+          entityId: requisitionId.toString(),
+          oldValues: { status: requisition.status },
+          newValues: { status: "cancelled" },
+        },
+      });
+
       return transaction.purchaseRequisition.findUniqueOrThrow({
         where: { id: requisitionId },
         include: requisitionInclude,
       });
     });
+  }
+
+  /**
+   * Returns a paginated requisition list. Supplying requesterId enforces
+   * row-level ownership for users who have read-own but not read-all access.
+   */
+  async findAll(query: ListRequisitionsQueryDto, requesterId?: bigint) {
+    if (requesterId !== undefined) {
+      this.validatePositiveBigInt(requesterId, "Requester ID");
+    }
+
+    const window = getPaginationWindow({
+      ...query,
+      sortOrder: query.sortOrder ?? "desc",
+    });
+    const sortBy = query.sortBy ?? "createdAt";
+    const where: Prisma.PurchaseRequisitionWhereInput = {
+      ...(requesterId === undefined ? {} : { requesterId }),
+      ...(query.status === undefined ? {} : { status: query.status }),
+    };
+    const orderBy: Prisma.PurchaseRequisitionOrderByWithRelationInput[] = [
+      {
+        [sortBy]: window.sortOrder,
+      } as Prisma.PurchaseRequisitionOrderByWithRelationInput,
+    ];
+    if (sortBy !== "id") {
+      orderBy.push({ id: "desc" });
+    }
+
+    const [rows, totalItems] = await this.prisma.$transaction([
+      this.prisma.purchaseRequisition.findMany({
+        where,
+        include: requisitionInclude,
+        orderBy,
+        skip: window.skip,
+        take: window.take,
+      }),
+      this.prisma.purchaseRequisition.count({ where }),
+    ]);
+
+    return toPaginatedResult(rows, totalItems, window, sortBy);
   }
 
   /**
@@ -405,8 +519,8 @@ export class RequisitionsService {
     requisitionId: bigint,
     requesterId: bigint,
   ) {
-    // The parent-row lock serializes add/remove/submit/cancel operations for
-    // the same requisition and prevents edits racing a state transition.
+    // The parent-row lock serializes add/update/remove/submit/cancel operations
+    // for the same requisition and prevents edits racing a state transition.
     await transaction.$queryRaw`
       SELECT id
       FROM purchase_requisitions
@@ -517,6 +631,21 @@ export class RequisitionsService {
     }
 
     return { productId, quantity: dto.quantity };
+  }
+
+  private validateQuantityInput(quantity: number | undefined): number {
+    if (
+      typeof quantity !== "number" ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > POSTGRES_INTEGER_MAX
+    ) {
+      throw new BadRequestException(
+        "Requested quantity must be a positive 32-bit integer",
+      );
+    }
+
+    return quantity;
   }
 
   private validatePositiveBigInt(value: bigint, label: string): void {

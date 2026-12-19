@@ -19,7 +19,6 @@ const integrationDependencies = await (async () => {
       serializerInterceptor,
       validationPipe,
       prismaModule,
-      requisitionsModule,
     ] = await Promise.all([
       import("@nestjs/core"),
       import("../../dist/app.module.js"),
@@ -27,7 +26,6 @@ const integrationDependencies = await (async () => {
       import("../../dist/common/interceptors/bigint-serializer.interceptor.js"),
       import("../../dist/common/pipes/app-validation.pipe.js"),
       import("../../dist/prisma/prisma.service.js"),
-      import("../../dist/modules/procurement/requisitions.service.js"),
     ]);
 
     return {
@@ -38,7 +36,6 @@ const integrationDependencies = await (async () => {
       BigIntSerializerInterceptor:
         serializerInterceptor.BigIntSerializerInterceptor,
       PrismaService: prismaModule.PrismaService,
-      RequisitionsService: requisitionsModule.RequisitionsService,
     };
   } catch (error) {
     const detail =
@@ -58,7 +55,6 @@ const {
   ApiExceptionFilter,
   BigIntSerializerInterceptor,
   PrismaService,
-  RequisitionsService,
 } = integrationDependencies;
 
 type ApiResponse = { status: number; body: unknown };
@@ -75,6 +71,7 @@ let app: INestApplication | undefined;
 let prisma: InstanceType<typeof PrismaService>;
 let baseUrl: string;
 let buyer: TestUser;
+let otherBuyer: TestUser;
 let approver: TestUser;
 let warehouse: TestUser;
 let supplierId: bigint;
@@ -170,15 +167,26 @@ async function createSubmittedRequisition(
   targetProductId: bigint,
   quantity: number,
 ): Promise<bigint> {
-  const requisitions = app!.get(RequisitionsService);
-  const draft = await requisitions.createDraft(buyer.id);
-  await requisitions.addItem(draft.id, buyer.id, {
-    productId: targetProductId.toString(),
-    quantity,
-  });
-  const submitted = await requisitions.submit(draft.id, buyer.id);
+  const draft = expectStatus(
+    await api("POST", "/purchase-requisitions", {
+      token: buyer.accessToken,
+      body: {
+        items: [{ productId: targetProductId.toString(), quantity }],
+      },
+    }),
+    201,
+  );
+  const requisitionId = BigInt(String(draft.id));
+  assert.equal(draft.status, "draft");
+
+  const submitted = expectStatus(
+    await api("POST", `/purchase-requisitions/${requisitionId}/submit`, {
+      token: buyer.accessToken,
+    }),
+    200,
+  );
   assert.equal(submitted.status, "submitted");
-  return draft.id;
+  return requisitionId;
 }
 
 async function createApprovedPurchaseOrder(
@@ -302,6 +310,10 @@ test("registration, login, duplicate registration, and invalid credentials use P
   warehouse = await registerAndAssignRole(
     "warehouse@integration.example.com",
     "warehouse",
+  );
+  otherBuyer = await registerAndAssignRole(
+    "other-buyer@integration.example.com",
+    "buyer",
   );
 
   const duplicate = await api("POST", "/auth/register", {
@@ -457,6 +469,265 @@ test("RBAC protects supplier and catalogue endpoints while buyers can manage the
       await api("POST", "/categories", {
         token: warehouse.accessToken,
         body: { name: "Warehouse Must Not Create Categories" },
+      })
+    ).status,
+    403,
+  );
+});
+
+test("requesters create, edit, read, submit, and cancel requisitions through authenticated HTTP", async () => {
+  const createdDraft = expectStatus(
+    await api("POST", "/purchase-requisitions/drafts", {
+      token: buyer.accessToken,
+    }),
+    201,
+  );
+  const requisitionId = BigInt(String(createdDraft.id));
+  assert.equal(createdDraft.status, "draft");
+  assert.equal(createdDraft.requesterId, buyer.id.toString());
+
+  const addedLine = expectStatus(
+    await api("POST", `/purchase-requisitions/${requisitionId}/items`, {
+      token: buyer.accessToken,
+      body: { productId: productId.toString(), quantity: 6 },
+    }),
+    201,
+  );
+  const itemId = String((addedLine.items as JsonObject[])[0]?.id);
+  assert.ok(itemId);
+
+  const removedLine = expectStatus(
+    await api(
+      "DELETE",
+      `/purchase-requisitions/${requisitionId}/items/${itemId}`,
+      { token: buyer.accessToken },
+    ),
+    200,
+  );
+  assert.equal((removedLine.items as JsonObject[]).length, 0);
+
+  const reAddedLine = expectStatus(
+    await api("POST", `/purchase-requisitions/${requisitionId}/items`, {
+      token: buyer.accessToken,
+      body: { productId: productId.toString(), quantity: 4 },
+    }),
+    201,
+  );
+  assert.equal((reAddedLine.items as JsonObject[]).length, 1);
+  const reAddedItemId = String((reAddedLine.items as JsonObject[])[0]?.id);
+  assert.ok(reAddedItemId);
+
+  const updatedLine = expectStatus(
+    await api(
+      "PATCH",
+      `/purchase-requisitions/${requisitionId}/items/${reAddedItemId}`,
+      { token: buyer.accessToken, body: { quantity: 7 } },
+    ),
+    200,
+  );
+  const updatedItems = updatedLine.items as JsonObject[];
+  assert.equal(updatedItems.length, 1);
+  assert.equal(updatedItems[0]?.quantity, 7);
+
+  const ownerRead = expectStatus(
+    await api("GET", `/purchase-requisitions/${requisitionId}`, {
+      token: buyer.accessToken,
+    }),
+    200,
+  );
+  assert.equal(ownerRead.requesterId, buyer.id.toString());
+  assert.equal(
+    (ownerRead.items as JsonObject[])[0]?.quantity,
+    7,
+    "The updated line quantity must be persisted before submission",
+  );
+
+  const submitted = expectStatus(
+    await api("POST", `/purchase-requisitions/${requisitionId}/submit`, {
+      token: buyer.accessToken,
+    }),
+    200,
+  );
+  assert.equal(submitted.status, "submitted");
+  const submittedLineId = String((submitted.items as JsonObject[])[0]?.id);
+  assert.ok(submittedLineId);
+  assert.equal(
+    (
+      await api(
+        "PATCH",
+        `/purchase-requisitions/${requisitionId}/items/${submittedLineId}`,
+        { token: buyer.accessToken, body: { quantity: 12 } },
+      )
+    ).status,
+    409,
+    "Submitted requisition lines must no longer be editable",
+  );
+
+  const submittedAudit = await prisma.auditLog.findFirst({
+    where: {
+      action: "purchase_requisition.submitted",
+      entityType: "purchase_requisition",
+      entityId: requisitionId.toString(),
+    },
+  });
+  assert.equal(submittedAudit?.actorId, buyer.id);
+  assert.deepEqual(submittedAudit?.oldValues, { status: "draft" });
+  assert.deepEqual(submittedAudit?.newValues, { status: "submitted" });
+  assert.deepEqual(submittedAudit?.metadata, { itemCount: 1 });
+
+  const anotherOwnersDraft = expectStatus(
+    await api("POST", "/purchase-requisitions", {
+      token: otherBuyer.accessToken,
+      body: { items: [{ productId: productId.toString(), quantity: 2 }] },
+    }),
+    201,
+  );
+  const otherRequisitionId = BigInt(String(anotherOwnersDraft.id));
+  const otherItemId = String((anotherOwnersDraft.items as JsonObject[])[0]?.id);
+  assert.ok(otherItemId);
+
+  assert.equal(
+    (
+      await api("GET", `/purchase-requisitions/${otherRequisitionId}`, {
+        token: buyer.accessToken,
+      })
+    ).status,
+    404,
+  );
+  const buyerList = expectStatus(
+    await api("GET", "/purchase-requisitions?page=1&pageSize=100", {
+      token: buyer.accessToken,
+    }),
+    200,
+  );
+  const buyerRows = buyerList.data as JsonObject[];
+  assert.ok(buyerRows.some((row) => row.id === requisitionId.toString()));
+  assert.ok(!buyerRows.some((row) => row.id === otherRequisitionId.toString()));
+
+  const approverRead = expectStatus(
+    await api("GET", `/purchase-requisitions/${otherRequisitionId}`, {
+      token: approver.accessToken,
+    }),
+    200,
+  );
+  assert.equal(approverRead.id, otherRequisitionId.toString());
+  const approverList = expectStatus(
+    await api("GET", "/purchase-requisitions?status=draft&pageSize=100", {
+      token: approver.accessToken,
+    }),
+    200,
+  );
+  assert.ok(
+    (approverList.data as JsonObject[]).some(
+      (row) => row.id === otherRequisitionId.toString(),
+    ),
+  );
+
+  // A buyer with requester permissions must still be unable to mutate or
+  // cancel another buyer's draft. Ownership is enforced by the service layer.
+  assert.equal(
+    (
+      await api("POST", `/purchase-requisitions/${otherRequisitionId}/items`, {
+        token: buyer.accessToken,
+        body: { productId: productId.toString(), quantity: 1 },
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await api(
+        "PATCH",
+        `/purchase-requisitions/${otherRequisitionId}/items/${otherItemId}`,
+        { token: buyer.accessToken, body: { quantity: 9 } },
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await api(
+        "DELETE",
+        `/purchase-requisitions/${otherRequisitionId}/items/${otherItemId}`,
+        { token: buyer.accessToken },
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await api("POST", `/purchase-requisitions/${otherRequisitionId}/submit`, {
+        token: buyer.accessToken,
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await api("POST", `/purchase-requisitions/${otherRequisitionId}/cancel`, {
+        token: buyer.accessToken,
+      })
+    ).status,
+    404,
+  );
+
+  const cancelledDraft = expectStatus(
+    await api("POST", "/purchase-requisitions/drafts", {
+      token: buyer.accessToken,
+    }),
+    201,
+  );
+  const cancelledId = BigInt(String(cancelledDraft.id));
+  const cancelled = expectStatus(
+    await api("POST", `/purchase-requisitions/${cancelledId}/cancel`, {
+      token: buyer.accessToken,
+    }),
+    200,
+  );
+  assert.equal(cancelled.status, "cancelled");
+  const cancelledAudit = await prisma.auditLog.findFirst({
+    where: {
+      action: "purchase_requisition.cancelled",
+      entityType: "purchase_requisition",
+      entityId: cancelledId.toString(),
+    },
+  });
+  assert.equal(cancelledAudit?.actorId, buyer.id);
+  assert.deepEqual(cancelledAudit?.oldValues, { status: "draft" });
+  assert.deepEqual(cancelledAudit?.newValues, { status: "cancelled" });
+
+  const submittedForCancellation = await createSubmittedRequisition(
+    productId,
+    1,
+  );
+  const cancelledSubmitted = expectStatus(
+    await api(
+      "POST",
+      `/purchase-requisitions/${submittedForCancellation}/cancel`,
+      { token: buyer.accessToken },
+    ),
+    200,
+  );
+  assert.equal(cancelledSubmitted.status, "cancelled");
+  const submittedCancellationAudit = await prisma.auditLog.findFirst({
+    where: {
+      action: "purchase_requisition.cancelled",
+      entityType: "purchase_requisition",
+      entityId: submittedForCancellation.toString(),
+    },
+  });
+  assert.equal(submittedCancellationAudit?.actorId, buyer.id);
+  assert.deepEqual(submittedCancellationAudit?.oldValues, {
+    status: "submitted",
+  });
+  assert.deepEqual(submittedCancellationAudit?.newValues, {
+    status: "cancelled",
+  });
+
+  assert.equal(
+    (
+      await api("GET", "/purchase-requisitions", {
+        token: warehouse.accessToken,
       })
     ).status,
     403,

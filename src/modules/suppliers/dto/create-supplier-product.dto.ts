@@ -11,7 +11,11 @@ import {
 import { ApiProperty } from "@nestjs/swagger";
 
 export class CreateSupplierProductDto {
-  @ApiProperty({ type: String, example: "123", description: "Existing product ID." })
+  @ApiProperty({
+    type: String,
+    example: "123",
+    description: "Existing product ID.",
+  })
   @IsString()
   @MaxLength(19)
   @Matches(/^[1-9]\d*$/)
@@ -26,7 +30,12 @@ export class CreateSupplierProductDto {
   @MaxLength(64)
   supplierSku!: string;
 
-  @ApiProperty({ type: Number, example: 125.5, minimum: 0.01, maximum: 9999999999.99 })
+  @ApiProperty({
+    type: Number,
+    example: 125.5,
+    minimum: 0.01,
+    maximum: 9999999999.99,
+  })
   @Transform(({ value }) => (typeof value === "string" ? Number(value) : value))
   @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 })
   @Min(0.01)

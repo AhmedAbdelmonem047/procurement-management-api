@@ -1,0 +1,11 @@
+# Generated and installed files
+node_modules/
+dist/
+coverage/
+src/generated/
+
+# Test and runtime output
+test-results/
+playwright-report/
+allure-results/
+allure-report/

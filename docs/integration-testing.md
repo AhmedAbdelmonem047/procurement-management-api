@@ -11,8 +11,10 @@ The runner covers:
 - Registration, login, password persistence, and duplicate-account rejection.
 - Database-backed RBAC for buyer, approver, and warehouse users.
 - Supplier, category, product, and supplier-offer HTTP endpoints.
-- Requisition creation/submission and HTTP approval/rejection, purchase-order
-  creation and approval, and goods receipt posting.
+- Requester-facing requisition creation, incremental draft item management,
+  owner-scoped reads, submission, and cancellation through authenticated HTTP.
+- HTTP requisition approval/rejection, purchase-order creation/approval, and
+  goods receipt posting.
 - Inventory movement/balance consistency and idempotent receipt replay.
 - Requisition decision authorization, audit persistence, requester self-decision
   protection, and concurrent approval/rejection serialization.
@@ -95,11 +97,15 @@ Run the guard's no-database safety tests first:
 npm run test:integration:guard
 ```
 
-Run the PostgreSQL-backed suite:
+Run the PostgreSQL-backed suite with either command:
 
 ```powershell
 npm run test:integration
+npm run test:e2e
 ```
+
+`test:e2e` is an explicit alias for the same guarded PostgreSQL-backed HTTP
+workflow; it does not introduce a second test runner or a separate test suite.
 
 The integration command performs these steps automatically:
 
@@ -118,14 +124,20 @@ Run the existing fast tests separately with `npm run test:unit`. The integration
 runner does not use or reset `DATABASE_URL`; only the child migration/seed/test
 processes receive the validated test URL.
 
-## Requisition decisions in the integration workflow
+## Requisition workflow through HTTP
 
-Requisition approval and rejection now use the real authenticated HTTP
-endpoints. The workflow still creates and submits requisitions through the
-service because requester-facing requisition CRUD routes are outside this
-integration slice, but it no longer changes requisition status directly in
-the database. The approver's HTTP decision is persisted and its audit event is
-verified in PostgreSQL before purchase-order creation proceeds. A separate
-integration test verifies rejection, least-privilege authorization, and the
-terminal rejected state; another sends competing approval/rejection requests
-and verifies that exactly one decision and one audit event are committed. A PostgreSQL trigger test forces a requisition audit insert to fail and verifies that the decision status also rolls back; the existing inventory-movement failure test verifies receipt/inventory/order/audit/idempotency rollback.
+The integration workflow creates and submits requisitions through the same
+authenticated requester HTTP endpoints used by clients. It verifies empty
+draft creation, line addition/quantity update/removal, owner-scoped list/detail access,
+requester isolation, submission, cancellation, and persisted audit events.
+Approvers can read all requisitions and decide submitted records, while buyers
+cannot see another requester's record and cannot approve/reject.
+
+The main purchasing workflow then uses those HTTP-created requisitions for
+approval, purchase-order creation and approval, and goods receipt posting. A
+separate integration test verifies rejection, least-privilege authorization,
+and the terminal rejected state; another sends competing approval/rejection
+requests and verifies that exactly one decision and one audit event are
+committed. PostgreSQL trigger tests force requisition-audit and
+inventory-movement writes to fail and verify that the associated status,
+receipt, inventory, order, audit, and idempotency writes roll back atomically.

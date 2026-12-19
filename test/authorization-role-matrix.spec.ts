@@ -39,6 +39,9 @@ test("buyers manage procurement but do not receive approval permission", () => {
   assert.ok(buyer.has("purchase_orders.manage"));
   assert.ok(buyer.has("requisitions.create"));
   assert.ok(buyer.has("requisitions.submit"));
+  assert.ok(buyer.has("requisitions.read.own"));
+  assert.ok(buyer.has("requisitions.cancel"));
+  assert.equal(buyer.has("requisitions.read.all"), false);
   assert.ok(buyer.has("suppliers.manage"));
   assert.ok(buyer.has("catalog.manage"));
   assert.equal(buyer.has("purchase_orders.approve"), false);
@@ -53,6 +56,9 @@ test("approvers decide requisitions and purchase orders but cannot manage their 
   assert.ok(approver.has("purchase_orders.approve"));
   assert.ok(approver.has("requisitions.read.all"));
   assert.ok(approver.has("requisitions.approve"));
+  assert.equal(approver.has("requisitions.create"), false);
+  assert.equal(approver.has("requisitions.submit"), false);
+  assert.equal(approver.has("requisitions.cancel"), false);
   assert.equal(approver.has("purchase_orders.manage"), false);
   assert.equal(approver.has("suppliers.manage"), false);
   assert.equal(approver.has("catalog.manage"), false);
@@ -86,4 +92,5 @@ test("the seed migrates legacy user assignments to buyer or warehouse", async ()
   assert.match(seed, /userRole\.createMany\([\s\S]*skipDuplicates:\s*true/);
   assert.match(seed, /rolePermission\.deleteMany/);
   assert.match(seed, /\[\s*"requisitions\.approve"\s*,/);
+  assert.match(seed, /"requisitions\.cancel"/);
 });

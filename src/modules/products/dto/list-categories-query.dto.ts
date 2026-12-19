@@ -1,10 +1,19 @@
 import { Transform } from "class-transformer";
-import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from "class-validator";
+import {
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from "class-validator";
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { PaginationQueryDto } from "../../../common/dto/pagination-query.dto.js";
 
 export class ListCategoriesQueryDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ type: String, description: "Search category names and descriptions." })
+  @ApiPropertyOptional({
+    type: String,
+    description: "Search category names and descriptions.",
+  })
   @IsOptional()
   @IsString()
   @MaxLength(150)
