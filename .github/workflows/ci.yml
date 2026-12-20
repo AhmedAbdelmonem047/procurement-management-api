@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests-and-build:
+    name: Unit tests and NestJS build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Prisma 7's config requires DATABASE_URL for generate; these steps do not
+      # connect to PostgreSQL. Database-backed tests are added in the next phase.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22.24.0"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Build NestJS application
+        run: npm run build

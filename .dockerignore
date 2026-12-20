@@ -1,0 +1,28 @@
+# Version control and CI metadata
+.git
+.github
+
+# Dependencies and generated/build output
+node_modules
+dist
+coverage
+.nest
+src/generated/prisma
+*.tsbuildinfo
+
+# Local environment files (keep the non-secret example only)
+.env
+.env.*
+!.env.example
+
+# Not required to compile or run the API image
+test
+docs
+database
+learning-notes
+scripts
+
+# Local noise
+*.log
+npm-debug.log*
+.DS_Store
