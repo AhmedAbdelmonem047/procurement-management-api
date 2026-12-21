@@ -159,3 +159,77 @@ docker compose exec postgres psql -U postgres -d postgres -c "CREATE DATABASE pr
 If the database already exists, PostgreSQL reports that it exists; do not drop
 it just to repeat this setup. Remember that each integration run clears the
 application tables in `procurement_db_test`.
+
+## D37-T1: connect the API, PostgreSQL, and Redis on one Docker network
+
+The Compose stack now defines a bridge network named `procurement-network` and
+three services: `api`, `postgres`, and `redis`. Docker Compose provides service
+DNS, so the API container connects to PostgreSQL at `postgres:5432` and Redis at
+`redis:6379`. Do not use `localhost` for either connection from inside the API
+container; `localhost` would refer to the API container itself.
+
+Keep two PostgreSQL URLs in the private `.env` file:
+
+- `DATABASE_URL` uses `localhost:5433` for commands running on Windows, such
+  as Prisma migrations and the guarded local integration-test runner.
+- `DATABASE_URL_DOCKER` uses `postgres:5432` for the API container.
+
+Keep the credentials and database name the same in both URLs and in the
+`POSTGRES_*` settings. If the password contains URL-reserved characters, encode
+those characters in both PostgreSQL URLs. Add/retain the JWT secrets shown in
+`.env.example`; Compose passes them to the production-mode API container.
+
+Redis is an optional cache in the application. It is included in Compose and is
+reachable only over the internal Docker network; its host port is not published.
+PostgreSQL remains the source of truth, and the Redis cache implementation
+continues to fail open if cache operations are unavailable. Redis uses no
+persistent volume because cache data is disposable.
+
+Start the infrastructure and wait for both health checks:
+
+```powershell
+docker compose config
+docker compose up -d --wait postgres redis
+docker compose ps
+```
+
+Apply migrations from Windows using the host URL, then build and start the API:
+
+```powershell
+npm run db:deploy
+docker compose up -d --build --wait api
+docker compose ps
+docker compose logs --tail=100 api
+```
+
+Verify the PostgreSQL readiness endpoint:
+
+```powershell
+curl.exe http://localhost:3000/health/ready
+```
+
+Verify that Redis resolves by its Compose service name and accepts a Redis PING
+from inside the API container:
+
+```powershell
+docker compose exec api node -e "const net = require('node:net'); const socket = net.createConnection({ host: 'redis', port: 6379 }); socket.setTimeout(3000); socket.on('connect', () => socket.write('*1\\r\\n$4\\r\\nPING\\r\\n')); socket.on('data', (data) => { process.stdout.write(data); socket.end(); }); socket.on('timeout', () => { console.error('Redis connection timed out'); socket.destroy(); process.exitCode = 1; }); socket.on('error', (error) => { console.error(error.message); process.exitCode = 1; });"
+```
+
+The Redis check should print `+PONG`. The API health check exercises PostgreSQL
+through the existing `/health/ready` controller. It intentionally does not
+require Redis because cache failures must not make the API unready.
+
+Use these commands to inspect individual services:
+
+```powershell
+docker compose logs --tail=100 postgres redis api
+docker compose exec redis redis-cli ping
+docker compose exec postgres psql -U postgres -d procurement_db -c "SELECT current_database();"
+```
+
+The API image runs with the non-root `node` user. Its runtime image contains the
+compiled `dist/` output and production dependencies only; build tools and
+TypeScript development dependencies remain in intermediate Docker stages.
+
+Do not run `docker compose down -v` during this exercise. The PostgreSQL named
+volume is deliberately retained from D36.

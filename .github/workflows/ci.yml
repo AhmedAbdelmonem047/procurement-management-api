@@ -8,9 +8,42 @@ permissions:
   contents: read
 
 jobs:
+  quality-gates:
+    name: Lint, type-check, and formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Prisma 7 needs a syntactically valid URL for client generation.
+      # This job does not connect to PostgreSQL.
+      DATABASE_URL: postgresql://ci_unused:ci_unused@127.0.0.1:5432/procurement_db_ci_unused?schema=public
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22.24.0"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: TypeScript type-check
+        run: npm run typecheck
+
+      - name: Check formatting
+        run: npm run format:check
+
   unit-tests-and-build:
     name: Unit tests, coverage, and NestJS build
     runs-on: ubuntu-latest
+    needs: quality-gates
     timeout-minutes: 20
     env:
       # Intentionally unusable placeholder. This job has no PostgreSQL service.
@@ -26,8 +59,9 @@ jobs:
         with:
           node-version: "22.24.0"
           cache: npm
+          cache-dependency-path: package-lock.json
 
-      - name: Install dependencies
+      - name: Install dependencies from lockfile
         run: npm ci
 
       - name: Run unit tests and collect coverage
@@ -95,8 +129,9 @@ jobs:
         with:
           node-version: "22.24.0"
           cache: npm
+          cache-dependency-path: package-lock.json
 
-      - name: Install dependencies
+      - name: Install dependencies from lockfile
         run: npm ci
 
       # GitHub Actions waits for the service health check above before starting

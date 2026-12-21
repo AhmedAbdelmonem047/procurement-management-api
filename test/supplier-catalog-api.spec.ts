@@ -383,6 +383,11 @@ describe("Supplier and catalogue API authorization", () => {
     });
     assert.equal(createdByBuyer.status, 201);
     assert.equal(
+      supplierCreateCalls,
+      1,
+      "the authorized buyer request should reach the supplier service",
+    );
+    assert.equal(
       (
         await send("POST", "/suppliers/1/contacts", buyer, {
           name: "Mona Hassan",
@@ -400,10 +405,21 @@ describe("Supplier and catalogue API authorization", () => {
       ).status,
       403,
     );
+    assert.equal(
+      supplierCreateCalls,
+      1,
+      "the unauthorized approver request must not reach the supplier service",
+    );
+
     const createdByAdmin = await send("POST", "/suppliers", admin, {
       name: "Admin Managed Supplier",
     });
     assert.equal(createdByAdmin.status, 201);
+    assert.equal(
+      supplierCreateCalls,
+      2,
+      "the authorized admin request should reach the supplier service",
+    );
   });
 
   test("buyers can read and manage catalogue records while approvers and warehouse cannot", async () => {

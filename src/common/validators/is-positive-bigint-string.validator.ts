@@ -6,7 +6,7 @@ const POSTGRES_BIGINT_MAX = 9_223_372_036_854_775_807n;
 export function IsPositiveBigIntString(
   validationOptions?: ValidationOptions,
 ): PropertyDecorator {
-  return (target: Object, propertyKey: string | symbol) => {
+  return (target, propertyKey) => {
     registerDecorator({
       name: "isPositiveBigIntString",
       target: target.constructor,
