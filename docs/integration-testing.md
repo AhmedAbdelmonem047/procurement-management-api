@@ -24,18 +24,18 @@ The runner covers:
 ## Create the dedicated database
 
 Create a separate, empty local database named exactly `procurement_db_test`.
-Do not point it at the development database. You can create it in pgAdmin or,
-from PowerShell with PostgreSQL command-line tools installed, run:
+Do not point it at the development database. When using the PostgreSQL Compose
+service in [the Docker PostgreSQL guide](docker-postgres.md), create it inside
+the container:
+
+```powershell
+docker compose exec postgres psql -U postgres -d postgres -c "CREATE DATABASE procurement_db_test OWNER postgres;"
+```
+
+For a native PostgreSQL server listening on port `5432`, use pgAdmin or run:
 
 ```powershell
 createdb -h localhost -p 5432 -U postgres procurement_db_test
-```
-
-Or execute this statement in pgAdmin's Query Tool while connected to a
-maintenance database (not inside an explicit transaction):
-
-```sql
-CREATE DATABASE procurement_db_test OWNER postgres;
 ```
 
 The database owner should be the user in `DATABASE_URL_TEST`. The requisition-audit and
@@ -49,7 +49,7 @@ Add this variable to your uncommitted `.env` file, using the credentials for
 the test database:
 
 ```dotenv
-DATABASE_URL_TEST="postgresql://postgres:YOUR_PASSWORD@localhost:5432/procurement_db_test?schema=public"
+DATABASE_URL_TEST="postgresql://postgres:YOUR_PASSWORD@localhost:5433/procurement_db_test?schema=public"
 ```
 
 Keep the ordinary `DATABASE_URL` pointing at your development database. Never
@@ -70,8 +70,16 @@ all of the following:
    the development URL uses another host alias, as well as matching local
    host/port/database combinations.
 6. `NODE_ENV=production` is refused.
-7. After connecting, PostgreSQL itself must report the expected database name,
-   a loopback server address, and the requested server port.
+7. After connecting, PostgreSQL itself must report the expected database
+   name. Native local PostgreSQL must report a loopback server address and its
+   listening port must match the port in `DATABASE_URL_TEST`. A local Docker
+   service may report its private bridge address only when
+   `POSTGRES_TEST_ALLOW_CONTAINER_ADDRESS=true` is explicitly set in the
+   private `.env`; in that case, the URL's published host port may differ from
+   PostgreSQL's internal container listening port (for example, host `5433`
+   mapped to container `5432`). GitHub Actions service containers are allowed
+   by the runner's `GITHUB_ACTIONS=true` environment. In all cases,
+   `DATABASE_URL_TEST` itself must still use a loopback host.
 8. Before truncation, the `public` schema must contain exactly the expected
    application tables plus Prisma's `_prisma_migrations` table. Unknown or
    missing tables cause the runner to stop.
@@ -107,9 +115,24 @@ npm run test:e2e
 `test:e2e` is an explicit alias for the same guarded PostgreSQL-backed HTTP
 workflow; it does not introduce a second test runner or a separate test suite.
 
+The GitHub Actions workflow runs this alias in a separate job backed by an
+isolated PostgreSQL 18 service. The service health check must pass before job
+steps start, and `scripts/wait-for-test-database.mjs` confirms that the
+`procurement_db_test` connection is accepting queries. The existing integration
+runner then generates Prisma Client, builds the Nest application, applies
+`prisma migrate deploy`, seeds the deterministic RBAC baseline, runs the
+HTTP/workflow integration tests, and clears its allow-listed application rows.
+The CI account (`procurement_ci_test`) and password are disposable test-only
+values, not development credentials. The CI workflow uploads sanitized test
+and coverage logs as artifacts for 14 days.
+
+Test commands are ordinary required workflow steps (not `continue-on-error`)
+and are piped through `tee` with `set -o pipefail`. Therefore, a nonzero test
+process exit remains a nonzero step exit and fails its job.
+
 The integration command performs these steps automatically:
 
-1. Validate the dedicated test database URL and actual local database identity.
+1. Validate the dedicated test database URL and actual PostgreSQL database identity.
 2. Generate Prisma Client.
 3. Build the Nest application with the Nest/TypeScript compiler. The integration
    spec itself runs under `tsx`, which is used only to load the test file; app

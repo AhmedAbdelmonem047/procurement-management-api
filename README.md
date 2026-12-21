@@ -136,6 +136,17 @@ npm run check
 
 The build and test scripts generate Prisma Client before running. `test:auth` covers authentication and authorization; `test:supplier-catalog` covers supplier and catalogue services, HTTP authorization, and Swagger examples; `test:procurement` runs requisition service/requester HTTP/approval HTTP, purchase-order, and status-transition regression suites; `test:requisitions` runs focused service and requester/approval HTTP tests for the requisition lifecycle; `test:requisition-approval` runs focused service and HTTP authorization tests for requisition decisions; `test:purchase-orders` runs focused purchase-order creation, authorization, and lifecycle-transition suites; `test:goods-receipts` covers receipt DTOs, service behavior, and HTTP authorization; `test:catalog-cache` covers Redis catalogue cache-aside behavior; and `test:inventory` runs the goods-receipt and catalogue-cache suites. `test:http` runs every focused HTTP controller/authorization spec; `test:unit` runs the complete fast Node.js test suite under `test/*.spec.ts`; `test:coverage` runs that suite with Node's built-in coverage reporting for `src/**/*.ts`, excluding generated Prisma Client files. `test:e2e` is the documented alias for the guarded PostgreSQL integration workflow, while `test:all` runs `check` (Prisma validation, TypeScript checking, and all fast unit tests) followed by that database-backed suite. `format` applies Prettier to TypeScript files and the Prisma CLI formatter to `schema.prisma`; `format:check` checks both without modifying files. The Prisma schema is intentionally handled by `prisma format`, not by Prettier’s built-in parsers.
 
+## PostgreSQL Docker service
+
+The local PostgreSQL 18 Compose service uses the named volume
+`procurement-postgres-data`, so its database files survive container restarts
+and recreation. It maps to `localhost:5433` by default to avoid a conflict with
+an existing native PostgreSQL service. See [the Docker PostgreSQL guide](docs/docker-postgres.md)
+for setup, persistence verification, and `docker exec`/logs/process-inspection
+commands.
+
+GitHub Actions runs the unit suite with coverage and builds the NestJS application in one job, then provisions an isolated PostgreSQL 18 service for the guarded integration/E2E workflow. Sanitized test and coverage logs are uploaded as workflow artifacts. See [the integration-testing guide](docs/integration-testing.md) for the CI database safeguards.
+
 ## PostgreSQL integration testing
 
 The fast unit tests use service-boundary mocks. The integration suite is separate: it builds the NestJS application with the TypeScript/Nest compiler, starts the compiled application, sends real HTTP requests, and uses a real local PostgreSQL database through Prisma 7 and `@prisma/adapter-pg`.
@@ -144,22 +155,24 @@ Use `npm run test:e2e` as the public alias for `npm run test:integration`; use `
 
 ### Create the dedicated test database
 
-Create an empty local database named exactly `procurement_db_test`. For example, from pgAdmin's Query Tool connected to a maintenance database such as `postgres`, run:
+Create an empty database named exactly `procurement_db_test`. When using the
+PostgreSQL Compose service, create it inside the container:
 
-```sql
-CREATE DATABASE procurement_db_test OWNER postgres;
+```powershell
+docker compose exec postgres psql -U postgres -d postgres -c "CREATE DATABASE procurement_db_test OWNER postgres;"
 ```
 
-Alternatively, use PostgreSQL's `createdb` command:
+For native PostgreSQL listening on port `5432`, use pgAdmin or run:
 
 ```powershell
 createdb -h localhost -p 5432 -U postgres procurement_db_test
 ```
 
-Add the test connection to your uncommitted `.env` file. Use the same local PostgreSQL account that owns the test database and its migrated tables:
+Add the test connection to your uncommitted `.env` file. Use host port `5433`
+for the Compose service shown above, or `5432` for native PostgreSQL:
 
 ```dotenv
-DATABASE_URL_TEST="postgresql://postgres:YOUR_PASSWORD@localhost:5432/procurement_db_test?schema=public"
+DATABASE_URL_TEST="postgresql://postgres:YOUR_PASSWORD@localhost:5433/procurement_db_test?schema=public"
 ```
 
 Keep `DATABASE_URL` pointing to `procurement_db`. Do not use the development database as the integration target. The test database user must own the migrated tables and be allowed to create objects in `public`, because the requisition-audit and inventory-movement rollback integration tests create and remove temporary trigger/function pairs in the test database.
@@ -179,7 +192,7 @@ The guard tests the runner's refusal rules without connecting to or modifying a 
 - The host is local (`localhost`, `127.0.0.1`, or `::1`); remote hosts are refused.
 - The test target is different from `DATABASE_URL`. The check is deliberately conservative and also rejects a matching database name through another host alias.
 - `NODE_ENV=production` is not active.
-- After connecting, PostgreSQL reports the expected database name, loopback server address, and configured port.
+- After connecting, PostgreSQL reports the expected database name and configured port. Native local PostgreSQL must report a loopback server address; a local Docker service needs the explicit `POSTGRES_TEST_ALLOW_CONTAINER_ADDRESS=true` opt-in because it may report its private bridge address. GitHub Actions allows the service-container address only in its own runner environment. The database URL itself must always remain loopback-only.
 - The `public` schema contains the expected application tables and `_prisma_migrations`; unexpected or missing tables cause the runner to stop before truncation.
 
 **Every integration run clears application data in `procurement_db_test`. Never store development, personal, or otherwise valuable data in this database.** The runner does not drop the database, schema, or tables. It truncates only a fixed allow-list of application tables with identity restart and without `CASCADE`; unexpected dependent tables cause cleanup to fail rather than being silently removed. It also removes only the specifically named temporary trigger/function pairs used by the requisition-audit and inventory-movement rollback tests. Cleanup runs before fixtures are seeded and again after the integration process exits, including when tests fail. Migration history is retained.
@@ -271,6 +284,7 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - [Goods receipt and inventory posting](docs/goods-receipt-workflow.md)
 - [Redis catalogue cache](docs/catalog-cache.md)
 - [Database migrations and deterministic seed](docs/database-migrations.md)
+- [PostgreSQL Docker service and named-volume persistence](docs/docker-postgres.md)
 - [PostgreSQL integration testing and database safety](docs/integration-testing.md)
 - [Unit-testing strategy](docs/testing-unit-strategy.md)
 - [Query performance notes](docs/query-performance.md)

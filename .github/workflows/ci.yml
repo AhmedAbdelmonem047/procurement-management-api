@@ -9,13 +9,13 @@ permissions:
 
 jobs:
   unit-tests-and-build:
-    name: Unit tests and NestJS build
+    name: Unit tests, coverage, and NestJS build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Prisma 7's config requires DATABASE_URL for generate; these steps do not
-      # connect to PostgreSQL. Database-backed tests are added in the next phase.
-      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+      # Intentionally unusable placeholder. This job has no PostgreSQL service.
+      # Prisma 7 needs a syntactically valid DATABASE_URL for client generation.
+      DATABASE_URL: postgresql://ci_unused:ci_unused@127.0.0.1:5432/procurement_db_ci_unused?schema=public
 
     steps:
       - name: Check out repository
@@ -30,8 +30,96 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run unit tests
-        run: npm run test:unit
+      - name: Run unit tests and collect coverage
+        shell: bash
+        run: |
+          mkdir -p .ci-logs
+          set -o pipefail
+          npm run test:coverage 2>&1 | tee .ci-logs/unit-tests-and-coverage.log
 
       - name: Build NestJS application
-        run: npm run build
+        shell: bash
+        run: |
+          mkdir -p .ci-logs
+          set -o pipefail
+          npm run build 2>&1 | tee .ci-logs/build.log
+
+      - name: Sanitize CI logs
+        if: always()
+        run: node scripts/sanitize-ci-logs.mjs .ci-logs artifacts/sanitized
+
+      - name: Upload sanitized test logs and reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: unit-test-logs-and-coverage
+          path: artifacts/sanitized/
+          if-no-files-found: warn
+          retention-days: 14
+
+  postgres-integration-e2e:
+    name: PostgreSQL integration and E2E tests
+    runs-on: ubuntu-latest
+    needs: unit-tests-and-build
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: procurement_db_test
+          POSTGRES_USER: procurement_ci_test
+          # Disposable CI-only credentials; never used by local development.
+          POSTGRES_PASSWORD: ci-only-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U procurement_ci_test -d procurement_db_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 10s
+
+    env:
+      # This placeholder is never connected to. The integration runner replaces
+      # DATABASE_URL with DATABASE_URL_TEST for Prisma, seeding, and Nest tests.
+      DATABASE_URL: postgresql://ci_unused:ci_unused@127.0.0.1:5432/procurement_db_ci_unused?schema=public
+      DATABASE_URL_TEST: postgresql://procurement_ci_test:ci-only-test-password@127.0.0.1:5432/procurement_db_test?schema=public
+      POSTGRES_PASSWORD: ci-only-test-password
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22.24.0"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # GitHub Actions waits for the service health check above before starting
+      # job steps. This connection probe confirms readiness with the test URL.
+      - name: Confirm PostgreSQL is accepting connections
+        run: node scripts/wait-for-test-database.mjs
+
+      - name: Apply Prisma migrations, seed fixtures, and run integration/E2E tests
+        shell: bash
+        run: |
+          mkdir -p .ci-logs
+          set -o pipefail
+          npm run test:e2e 2>&1 | tee .ci-logs/postgres-integration-e2e.log
+
+      - name: Sanitize CI logs
+        if: always()
+        run: node scripts/sanitize-ci-logs.mjs .ci-logs artifacts/sanitized
+
+      - name: Upload sanitized integration and E2E logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: postgres-integration-e2e-logs
+          path: artifacts/sanitized/
+          if-no-files-found: warn
+          retention-days: 14

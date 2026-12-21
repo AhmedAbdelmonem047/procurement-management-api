@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isPostgresLoopbackAddress } from "./postgres-address-safety.mjs";
+import {
+  isAllowedPostgresServerAddress,
+  isPostgresLoopbackAddress,
+} from "./postgres-address-safety.mjs";
 import {
   REQUIRED_TEST_DATABASE_NAME,
   validateIntegrationRuntimeEnvironment,
@@ -218,4 +221,33 @@ test("does not accept non-loopback addresses or unexpected loopback prefixes", (
   assert.equal(isPostgresLoopbackAddress("127.0.0.1/24"), false);
   assert.equal(isPostgresLoopbackAddress("::ffff:127.0.0.1/128"), false);
   assert.equal(isPostgresLoopbackAddress(null), false);
+});
+
+test("accepts loopback PostgreSQL server addresses in every environment", () => {
+  assert.equal(
+    isAllowedPostgresServerAddress("127.0.0.1", { GITHUB_ACTIONS: "false" }),
+    true,
+  );
+});
+
+test("allows a Docker service-network server address only with an explicit environment opt-in", () => {
+  assert.equal(
+    isAllowedPostgresServerAddress("172.18.0.2", {
+      GITHUB_ACTIONS: "true",
+    }),
+    true,
+  );
+  assert.equal(
+    isAllowedPostgresServerAddress("172.18.0.2", {
+      POSTGRES_TEST_ALLOW_CONTAINER_ADDRESS: "true",
+    }),
+    true,
+  );
+  assert.equal(
+    isAllowedPostgresServerAddress("172.18.0.2", {
+      GITHUB_ACTIONS: "false",
+    }),
+    false,
+  );
+  assert.equal(isAllowedPostgresServerAddress("172.18.0.2", {}), false);
 });

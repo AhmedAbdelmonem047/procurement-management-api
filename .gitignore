@@ -23,3 +23,7 @@ backups/
 
 # TypeScript incremental compilation cache
 *.tsbuildinfo
+
+# Local CI log captures and generated artifact copies
+.ci-logs/
+artifacts/
