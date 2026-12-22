@@ -289,6 +289,7 @@ The Prisma schema and committed Prisma migrations are the application schema sou
 - [Unit-testing strategy](docs/testing-unit-strategy.md)
 - [Query performance notes](docs/query-performance.md)
 - [SQL practice guide](database/sql-practice/README.md)
+- [Published Docker image and deployment](docs/docker-image.md)
 
 ## Security and contribution notes
 

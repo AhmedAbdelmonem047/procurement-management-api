@@ -9,9 +9,9 @@ permissions:
 
 jobs:
   quality-gates:
-    name: Lint, type-check, and formatting
+    name: Lint, type-check, formatting, and dependency audit
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       # Prisma 7 needs a syntactically valid URL for client generation.
       # This job does not connect to PostgreSQL.
@@ -30,6 +30,12 @@ jobs:
 
       - name: Install dependencies from lockfile
         run: npm ci
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
+      - name: Test CI log sanitizer
+        run: node --test test/sanitize-ci-logs.spec.mjs
 
       - name: Lint
         run: npm run lint
@@ -131,9 +137,6 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Install dependencies from lockfile
-        run: npm ci
-
       # GitHub Actions waits for the service health check above before starting
       # job steps. This connection probe confirms readiness with the test URL.
       - name: Confirm PostgreSQL is accepting connections
@@ -158,3 +161,150 @@ jobs:
           path: artifacts/sanitized/
           if-no-files-found: warn
           retention-days: 14
+
+  container-image:
+    name: Build, scan, and publish Docker image
+    runs-on: ubuntu-latest
+    needs:
+      - quality-gates
+      - unit-tests-and-build
+      - postgres-integration-e2e
+    timeout-minutes: 30
+    # Build and scan pull requests and main commits without publishing.
+    # Publish only when an explicit semantic-version tag is pushed.
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_NAME: ghcr.io/ahmedabdelmonem047/procurement-management-api
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Validate semantic release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          RELEASE_REF: ${{ github.ref_name }}
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const packageLock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+          const releaseVersion = process.env.RELEASE_REF.replace(/^v/, "");
+          const lockRootVersion = packageLock.packages?.[""]?.version;
+
+          if (
+            releaseVersion !== packageJson.version ||
+            packageJson.version !== packageLock.version ||
+            packageJson.version !== lockRootVersion
+          ) {
+            console.error("Release tag, package.json, and package-lock.json versions must match.");
+            process.exit(1);
+          }
+
+          console.log(`Validated release version ${releaseVersion}.`);
+          NODE
+          git fetch origin main --no-tags
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::A semantic release tag must point to a commit already merged to main."
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Generate image tags and OCI metadata
+        id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          flavor: latest=false
+          tags: |
+            type=sha,prefix=sha-,format=long
+            type=semver,pattern={{version}}
+
+      # Load the exact image into the runner's Docker daemon so Trivy scans the
+      # same local image that is pushed in the following steps.
+      - name: Build Docker image for scanning
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan Docker image for OS and library vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Log in to GitHub Container Registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse to overwrite existing image tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r image_tag; do
+            [[ -n "$image_tag" ]] || continue
+            if docker buildx imagetools inspect "$image_tag" >/dev/null 2>&1; then
+              echo "::error::Refusing to overwrite existing image tag: $image_tag"
+              exit 1
+            fi
+          done <<< "$IMAGE_TAGS"
+
+      - name: Publish scanned image tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r image_tag; do
+            [[ -n "$image_tag" ]] || continue
+            docker push "$image_tag"
+          done <<< "$IMAGE_TAGS"
+
+      - name: Record published image references
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "## Published Docker image"
+            echo
+            while IFS= read -r image_tag; do
+              [[ -n "$image_tag" ]] || continue
+              printf -- '- `%s`\n' "$image_tag"
+            done <<< "$IMAGE_TAGS"
+            echo
+            echo "### Registry manifest and digest"
+            docker buildx imagetools inspect "$IMAGE_NAME:sha-$GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
