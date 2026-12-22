@@ -137,6 +137,9 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
+      - name: Install dependencies from lockfile
+        run: npm ci
+
       # GitHub Actions waits for the service health check above before starting
       # job steps. This connection probe confirms readiness with the test URL.
       - name: Confirm PostgreSQL is accepting connections
