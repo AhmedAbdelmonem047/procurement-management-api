@@ -48,12 +48,12 @@ docker volume inspect procurement-postgres-data
 docker inspect procurement-postgres --format '{{range .Mounts}}{{println .Name "->" .Destination}}{{end}}'
 ```
 
-## D36-T1: verify persistence across container restart
+## Verify PostgreSQL volume persistence
 
 Create a marker table and row in the container's `procurement_db` database:
 
 ```powershell
-docker compose exec postgres psql -U postgres -d procurement_db -c "CREATE TABLE IF NOT EXISTS docker_volume_persistence_check (id integer PRIMARY KEY, marker text NOT NULL); INSERT INTO docker_volume_persistence_check (id, marker) VALUES (1, 'd36-volume-data-survives-restart') ON CONFLICT (id) DO UPDATE SET marker = EXCLUDED.marker;"
+docker compose exec postgres psql -U postgres -d procurement_db -c "CREATE TABLE IF NOT EXISTS docker_volume_persistence_check (id integer PRIMARY KEY, marker text NOT NULL); INSERT INTO docker_volume_persistence_check (id, marker) VALUES (1, 'postgres-volume-data-survives-restart') ON CONFLICT (id) DO UPDATE SET marker = EXCLUDED.marker;"
 ```
 
 Restart the container and read the marker again:
@@ -73,7 +73,7 @@ docker compose up -d --wait postgres
 docker compose exec postgres psql -U postgres -d procurement_db -c "SELECT id, marker FROM docker_volume_persistence_check WHERE id = 1;"
 ```
 
-The row must still contain `d36-volume-data-survives-restart`. Remove only the
+The row must still contain `postgres-volume-data-survives-restart`. Remove only the
 verification table when finished:
 
 ```powershell
@@ -85,7 +85,7 @@ volume. **Do not use `docker compose down -v` or `docker volume rm
 procurement-postgres-data` during this exercise**; those commands delete the
 persistent database volume and its data.
 
-## D36-T2: inspect and operate the container
+## Inspect and operate the PostgreSQL container
 
 Open a shell inside the running container:
 
@@ -160,7 +160,7 @@ If the database already exists, PostgreSQL reports that it exists; do not drop
 it just to repeat this setup. Remember that each integration run clears the
 application tables in `procurement_db_test`.
 
-## D37-T1: connect the API, PostgreSQL, and Redis on one Docker network
+## Run the API, PostgreSQL, and Redis on a shared Compose network
 
 The Compose stack now defines a bridge network named `procurement-network` and
 three services: `api`, `postgres`, and `redis`. Docker Compose provides service
@@ -232,4 +232,4 @@ compiled `dist/` output and production dependencies only; build tools and
 TypeScript development dependencies remain in intermediate Docker stages.
 
 Do not run `docker compose down -v` during this exercise. The PostgreSQL named
-volume is deliberately retained from D36.
+volume retained across container recreation.

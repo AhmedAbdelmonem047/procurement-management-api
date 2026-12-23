@@ -13,7 +13,7 @@ services:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       # PostgreSQL 18 stores its versioned cluster data beneath this directory.
-      # Keep this named volume unchanged to preserve the existing D36 database.
+      # Keep this named volume unchanged to preserve the existing PostgreSQL database.
       - procurement-postgres-data:/var/lib/postgresql
     healthcheck:
       test:
