@@ -51,7 +51,7 @@
     "test:integration:guard": "node --test scripts/test-db-safety.spec.mjs",
     "test:integration": "npm run test:integration:guard && node scripts/run-integration-tests.mjs",
     "format:check": "npm run format:check:ts && npm run prisma:format:check",
-    "check": "npm run prisma:validate && npm run typecheck && npm run test:unit",
+    "check": "npm run prisma:validate && npm run lint && npm run typecheck && npm run format:check && npm run test:unit",
     "test:requisitions": "tsx --test test/procurement-requisitions.spec.ts test/procurement-requisitions-api.spec.ts test/procurement-requisition-approval-api.spec.ts",
     "test:e2e": "npm run test:integration",
     "test:all": "npm run check && npm run test:e2e",
@@ -60,7 +60,8 @@
     "pretest:http": "npm run prisma:generate",
     "format:ts": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"*.ts\"",
     "format:check:ts": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"*.ts\"",
-    "prisma:format:check": "prisma format --check"
+    "prisma:format:check": "prisma format --check",
+    "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.mjs\" \"prisma.config.ts\" \"eslint.config.mjs\""
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
@@ -79,17 +80,21 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@nestjs/cli": "^11.0.0",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.1.0",
     "@types/express": "^5.0.3",
     "@types/node": "^22.19.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
     "prettier": "^3.6.2",
     "prisma": "7.10.1",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0"
   },
   "allowScripts": {
     "prisma@7.10.1": true,
@@ -105,6 +110,7 @@
     },
     "glob": {
       "minimatch": "11.0.8"
-    }
+    },
+    "mysql2": "3.25.0"
   }
 }

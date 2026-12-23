@@ -4,10 +4,10 @@
 
 # Dependencies and generated/build output
 node_modules
+src/generated/prisma
 dist
 coverage
 .nest
-src/generated/prisma
 *.tsbuildinfo
 
 # Local environment files (keep the non-secret example only)
@@ -15,12 +15,14 @@ src/generated/prisma
 .env.*
 !.env.example
 
-# Not required to compile or run the API image
+# Not required by the Docker build context
 test
 docs
 database
 learning-notes
 scripts
+artifacts
+.ci-logs
 
 # Local noise
 *.log

@@ -8,7 +8,10 @@ import {
   REQUIRED_TEST_DATABASE_NAME,
   validateTestDatabaseEnvironment,
 } from "./test-db-safety.mjs";
-import { isPostgresLoopbackAddress } from "./postgres-address-safety.mjs";
+import {
+  isAllowedPostgresServerAddress,
+  isPostgresLoopbackAddress,
+} from "./postgres-address-safety.mjs";
 
 const projectRoot = process.cwd();
 const prismaPackageJsonPath = resolve(
@@ -158,18 +161,30 @@ async function connectToTestDatabase(databaseUrl) {
     );
   }
 
-  if (!isPostgresLoopbackAddress(identity?.server_address)) {
+  if (!isAllowedPostgresServerAddress(identity?.server_address)) {
     await client.end();
     throw new Error(
-      `PostgreSQL server address '${identity?.server_address}' is not loopback. Refusing to run destructive test setup.`,
+      `PostgreSQL server address '${identity?.server_address}' is not loopback. Set POSTGRES_TEST_ALLOW_CONTAINER_ADDRESS=true only for a trusted local Docker PostgreSQL service, or run this job in GitHub Actions.`,
     );
   }
 
   const requestedPort = Number(new URL(databaseUrl).port || 5432);
-  if (identity?.server_port !== requestedPort) {
+  // A Docker-published host port (for example localhost:5433) is translated
+  // to PostgreSQL's container listening port (5432). PostgreSQL reports the
+  // latter through inet_server_port(), so the two ports are not expected to
+  // match when an explicitly allowed local Docker bridge address is used.
+  // Keep the strict equality check for native loopback PostgreSQL connections.
+  const isExplicitLocalDockerConnection =
+    process.env.POSTGRES_TEST_ALLOW_CONTAINER_ADDRESS === "true" &&
+    !isPostgresLoopbackAddress(identity?.server_address);
+
+  if (
+    identity?.server_port !== requestedPort &&
+    !isExplicitLocalDockerConnection
+  ) {
     await client.end();
     throw new Error(
-      `PostgreSQL server port '${identity?.server_port}' does not match the requested local port '${requestedPort}'. Refusing to continue.`,
+      `PostgreSQL server port '${identity?.server_port}' does not match the requested local port '${requestedPort}'. For a Docker-published host port, set POSTGRES_TEST_ALLOW_CONTAINER_ADDRESS=true only for your trusted local Compose database. Refusing to continue.`,
     );
   }
 
